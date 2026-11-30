@@ -159,8 +159,7 @@ export default function Marknadsforing() {
                   Jobb och bemanning
                 </p>
                 <h1 className="anim-fade-up d-1 rubrik-hero mt-4 text-text">
-                  Hitta säsongsjobb och extrapass – eller bemanna hela schemat
-                  utan pappersstrul.
+                  Flexibla jobb och enkel bemanning – utan pappersstrul.
                 </h1>
                 <p className="anim-fade-up d-2 mx-auto mt-6 max-w-xl text-[18px] leading-relaxed text-text-dämpad lg:mx-0">
                   Signera ditt anställningsavtal en gång i appen och
