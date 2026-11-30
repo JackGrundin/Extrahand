@@ -86,6 +86,27 @@ function InbjudanKort({ inbjudan, onAccepterad }) {
       {inbjudan.titel ? <View style={styles.förfråganRad}><Text style={styles.förfråganEtikett}>{inbjudan.typ === 'schema' ? 'Schema' : 'Pass'}</Text><Text style={styles.förfråganVärde}>{inbjudan.titel}</Text></View> : null}
       {inbjudan.företagNamn ? <View style={styles.förfråganRad}><Text style={styles.förfråganEtikett}>Företag</Text><Text style={styles.förfråganVärde}>{inbjudan.företagNamn}</Text></View> : null}
       {datum ? <View style={styles.förfråganRad}><Text style={styles.förfråganEtikett}>{inbjudan.typ === 'schema' ? 'Start' : 'Datum'}</Text><Text style={styles.förfråganVärde}>{datum}</Text></View> : null}
+      {inbjudan.typ === 'schema' && inbjudan.antalPass > 0 && (
+        <View style={styles.förfråganRad}>
+          <Text style={styles.förfråganEtikett}>Antal pass</Text>
+          <Text style={styles.förfråganVärde}>{inbjudan.antalPass} pass</Text>
+        </View>
+      )}
+      {inbjudan.typ === 'schema' && inbjudan.passdatum?.length > 0 && (
+        <View style={styles.passdatumSektion}>
+          <Text style={styles.förfråganEtikett}>Passdatum</Text>
+          <View style={styles.passdatumLista}>
+            {inbjudan.passdatum.slice(0, 5).map((d, idx) => (
+              <Text key={idx} style={styles.passdatumRad}>
+                {new Date(d + 'T12:00:00').toLocaleDateString('sv-SE', { weekday: 'short', day: 'numeric', month: 'short' })}
+              </Text>
+            ))}
+            {inbjudan.passdatum.length > 5 && (
+              <Text style={styles.passdatumFler}>+ {inbjudan.passdatum.length - 5} till…</Text>
+            )}
+          </View>
+        </View>
+      )}
       {inbjudan.timlon != null ? <View style={styles.förfråganRad}><Text style={styles.förfråganEtikett}>Timlön</Text><Text style={styles.förfråganVärde}>{Number(inbjudan.timlon).toLocaleString('sv-SE')} kr/tim</Text></View> : null}
       <TouchableOpacity style={[styles.acceptKnapp, sparar && { opacity: 0.5 }]} onPress={acceptera} disabled={sparar}>
         <Text style={styles.acceptKnappText}>Acceptera förfrågan</Text>
@@ -361,6 +382,10 @@ const styles = StyleSheet.create({
   förfråganBricka: { backgroundColor: '#eff6ff', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3 },
   förfråganBrickaText: { fontSize: 12, fontWeight: '700', color: '#2563eb' },
   förfråganRad: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 },
+  passdatumSektion: { marginTop: 8 },
+  passdatumLista: { marginTop: 4, gap: 2 },
+  passdatumRad: { fontSize: 13, color: '#1a1a1a', paddingVertical: 1 },
+  passdatumFler: { fontSize: 13, color: '#6b7280', fontStyle: 'italic', paddingTop: 2 },
   förfråganEtikett: { fontSize: 14, color: '#6b7280' },
   förfråganVärde: { fontSize: 14, fontWeight: '600', color: '#1a1a1a', flexShrink: 1, textAlign: 'right', marginLeft: 12 },
   acceptKnapp: { backgroundColor: '#16a34a', borderRadius: 8, paddingVertical: 11, alignItems: 'center', marginTop: 4 },

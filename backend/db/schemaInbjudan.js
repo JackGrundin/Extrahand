@@ -105,6 +105,21 @@ async function hämtaMinaInbjudningar(anvandare_id) {
     schemaMap = Object.fromEntries((scheman || []).map(s => [s.id, s]));
   }
 
+  // Hämta passdatum för alla berörda scheman (exkludera inställda pass)
+  let passPerSchema = {};
+  if (schemaIds.length) {
+    const { data: pass } = await supabase
+      .from('schema_pass')
+      .select('schema_id, datum')
+      .in('schema_id', schemaIds)
+      .is('installt_at', null)
+      .order('datum', { ascending: true });
+    for (const p of pass || []) {
+      if (!passPerSchema[p.schema_id]) passPerSchema[p.schema_id] = [];
+      passPerSchema[p.schema_id].push(p.datum);
+    }
+  }
+
   // Målannonsens jobb-id per inbjudan (jobb-inbjudan: jobb_id; schema: annons_jobb_id).
   const målJobbId = (i) => i.jobb_id ?? schemaMap[i.schema_id]?.annons_jobb_id ?? null;
   const jobbIds = [...new Set(inbjudningar.map(målJobbId).filter(Boolean))];
@@ -170,6 +185,8 @@ async function hämtaMinaInbjudningar(anvandare_id) {
       företagNamn: namnMap[foretagId] ?? null,
       datum: ärSchema ? (schema?.startdatum ?? null) : förstaDatum(jobb),
       timlon: ärSchema ? (schema?.timlon ?? null) : (jobb?.Lon ?? null),
+      passdatum: ärSchema ? (passPerSchema[i.schema_id] ?? []) : [],
+      antalPass: ärSchema ? (passPerSchema[i.schema_id]?.length ?? 0) : 0,
       skapad_datum: i.skapad_datum,
     });
   }
