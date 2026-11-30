@@ -19,7 +19,7 @@ export default function Kontakt() {
           info@fastgig.se
         </a>
         <p className="mt-4 text-[15px] leading-relaxed text-text-dämpad">
-          Samma adress gäller för frågor från företag, privatpersoner och press.
+          Samma adress gäller för frågor från företag och privatpersoner.
           Skriv ett par rader om vad det gäller så återkommer vi.
         </p>
       </div>
