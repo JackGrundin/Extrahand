@@ -6,33 +6,59 @@ import TelefonMockup from '@/components/TelefonMockup';
 // Prissiffror speglar frontend/src/utils/konstanter.js (PRO_PRIS_KR 299, påslag 0.20/0.40).
 const PRO_PRIS = 299;
 
-const FÖRETAG_STEG = [
+// "Så funkar det" – stegen för den som söker jobb.
+const PRIVAT_STEG = [
   {
-    titel: 'Lägg upp ett pass eller ett helt schema',
-    text: 'Enstaka pass eller längre scheman för sommar och säsong. Du sätter datum, tider, timlön och eventuellt OB.',
+    titel: 'Skapa konto & signera avtal en gång',
+    text: 'När du skapar konto får du direkt ett digitalt anställningsavtal via vår samarbetspartner. Signera en gång så är du försäkrad på alla pass och scheman du tar via FastGig.',
   },
   {
-    titel: 'Välj vem du vill ha',
-    text: 'Prata med dem som sökt direkt i chatten och godkänn den som känns rätt.',
+    titel: 'Sök pass eller hela säsongsscheman',
+    text: 'Välj själv vilka jobb du vill söka utan CV, eller ta emot pass direkt från arbetsgivare.',
   },
   {
-    titel: 'Tidrapport och faktura sköter sig själva',
-    text: 'När passet är slut skapas tidrapporten automatiskt. Du får en samlad faktura, utan pappersarbete.',
+    titel: 'Godkänn tidrapport & välj lönedag',
+    text: 'Efter passet godkänner du din automatiska tidrapport och väljer om du vill ha lönen direkt eller den 25:e.',
   },
 ];
 
-const PRIVAT_STEG = [
+// "Så funkar det" – stegen för företaget.
+const FÖRETAG_STEG = [
   {
-    titel: 'Hitta jobb nära dig',
-    text: 'Sök bland lediga pass och längre uppdrag i din stad och ansök med ett tryck.',
+    titel: 'Skapa konto gratis & lägg ut pass/scheman',
+    text: 'Lägg upp obegränsat med enstaka pass och hela säsongsscheman helt kostnadsfritt.',
   },
   {
-    titel: 'Prata med företaget först',
-    text: 'Har du frågor? Chatta med företaget innan du bestämmer dig.',
+    titel: 'Välj personal eller skicka direkt (och få rabatt)',
+    text: 'Välj fritt bland ansökningar, eller skicka pass/schema direkt till personal ni redan känner. Bjuder ni in er befintliga extrapersonal via inbjudningslänk får ni rabatt när de registrerar sig.',
   },
   {
-    titel: 'Samla på bra betyg',
-    text: 'Efter varje pass sätter ni betyg på varandra. Bra omdömen gör det lättare att få nästa jobb.',
+    titel: 'Godkänd tidrapport & en enkel faktura',
+    text: 'Ni betalar först efter att ni faktiskt hyrt någon och tidrapporten är godkänd. Vi sköter avtal, försäkringar och löneutbetalning och skickar en samlad faktura till er.',
+  },
+];
+
+// FAQ-frågor, renderade som utfällbara <details> längst ner på sidan.
+const FAQ = [
+  {
+    fraga: 'Hur fungerar anställningsavtal och försäkring för mig som jobbar?',
+    svar: 'När du skapar konto får du direkt ett digitalt anställningsavtal via vår samarbetspartner. Du signerar det bara en enda gång – sedan är du försäkrad på alla jobb du tar via FastGig.',
+  },
+  {
+    fraga: 'När får jag min lön utbetald?',
+    svar: 'Du väljer själv! Efter avslutat pass godkänner du din automatiska tidrapport i appen och väljer om du vill ha lönen utbetald direkt eller den 25:e.',
+  },
+  {
+    fraga: 'Hur fungerar tidrapporterna?',
+    svar: 'Efter avslutat pass skapas en tidrapport automatiskt utifrån schemat. Du kan enkelt godkänna den – eller bestrida den om tiderna behöver justeras – innan lönen betalas ut.',
+  },
+  {
+    fraga: 'Vad kostar det för företag och hur sköts det administrativa?',
+    svar: 'Det är helt kostnadsfritt att skapa konto och lägga ut hur många pass och scheman ni vill. Ni betalar först efter att ni faktiskt hyrt någon. Vi betalar ut lönen till personen som jobbat och fakturerar er i efterhand – ni slipper all löne- och avtalsadministration.',
+  },
+  {
+    fraga: 'Kan företag skicka pass direkt till personal de redan känner?',
+    svar: 'Ja! Ni kan antingen välja bland ansökningar på ert pass eller skicka ett pass eller schema direkt till valfri person. Dessutom kan ni generera en inbjudningslänk till er befintliga extrapersonal och få rabatt när de registrerar sig.',
   },
 ];
 
@@ -86,6 +112,24 @@ function Funktion({ nr, titel, text }) {
   );
 }
 
+// Utfällbar FAQ-fråga byggd på native <details>/<summary> – ingen klient-JS, sidan
+// förblir en server-komponent. Plusset roteras till ett kryss när frågan är öppen.
+function Fraga({ fraga, svar }) {
+  return (
+    <details className="group border-t border-kant py-5">
+      <summary className="flex cursor-pointer items-center justify-between gap-4 text-[16px] font-semibold text-text [&::-webkit-details-marker]:hidden">
+        {fraga}
+        <span className="text-[22px] leading-none text-text-svag transition-transform group-open:rotate-45">
+          +
+        </span>
+      </summary>
+      <p className="mt-3 max-w-2xl text-[15px] leading-relaxed text-text-dämpad">
+        {svar}
+      </p>
+    </details>
+  );
+}
+
 function PunktRad({ children }) {
   return (
     <li className="flex items-start gap-2.5 text-[15px] text-text">
@@ -115,12 +159,14 @@ export default function Marknadsforing() {
                   Jobb och bemanning
                 </p>
                 <h1 className="anim-fade-up d-1 rubrik-hero mt-4 text-text">
-                  Få hjälp med passet, eller hitta ditt nästa jobb
+                  Hitta säsongsjobb och extrapass – eller bemanna hela schemat
+                  utan pappersstrul.
                 </h1>
                 <p className="anim-fade-up d-2 mx-auto mt-6 max-w-xl text-[18px] leading-relaxed text-text-dämpad lg:mx-0">
-                  FastGig är en enkel app där företag lägger upp jobbpass och
-                  privatpersoner söker dem. Ni chattar, kommer överens och sätter
-                  betyg efteråt. Inga bemanningsavtal och ingen uppstartsavgift.
+                  Signera anställningsavtal och försäkringar en gång i appen och
+                  jobba på alla pass – välj själv om du vill ha lönen direkt eller
+                  den 25:e. Företag betalar först efter utfört jobb och slipper all
+                  löneadministration.
                 </p>
                 <div className="anim-fade-up d-3 mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row lg:justify-start">
                   <Knapp variant="primär" href="/registrera">
@@ -131,7 +177,8 @@ export default function Marknadsforing() {
                   </Knapp>
                 </div>
                 <p className="anim-fade-up d-4 mt-6 text-[14px] text-text-svag">
-                  Inga bemanningsavtal · Ingen bindningstid
+                  Anställningsavtal & försäkring ingår · Lön direkt eller den 25:e
+                  · Ingen bindningstid
                 </p>
               </div>
 
@@ -176,35 +223,35 @@ export default function Marknadsforing() {
           </div>
         </section>
 
-        {/* ── För företag ────────────────────────────────────────────── */}
-        <section className="border-t border-kant bg-yta">
+        {/* ── Så funkar det ──────────────────────────────────────────── */}
+        <section className="border-y border-kant bg-yta">
           <div className="mx-auto max-w-innehåll px-5 py-24">
             <SektionsIntro
-              överlinje="För företag"
-              titel="Extrapersonal utan dyra avtal"
-              text="Lägg upp passet, välj bland dem som söker och betala bara när någon faktiskt jobbar. Du binder dig inte för något."
+              överlinje="Så funkar det"
+              titel="Enkelt från konto till lön"
+              text="Signera en gång, jobba på alla pass och scheman – eller bemanna ditt företag utan avtals- och lönekrångel."
             />
-            <div className="grid gap-x-8 gap-y-10 sm:grid-cols-3">
-              {FÖRETAG_STEG.map((s, i) => (
-                <Funktion key={s.titel} nr={`0${i + 1}`} {...s} />
-              ))}
-            </div>
-          </div>
-        </section>
 
-        {/* ── För privatpersoner ─────────────────────────────────────── */}
-        <section className="border-y border-kant bg-bakgrund">
-          <div className="mx-auto max-w-innehåll px-5 py-24">
-            <SektionsIntro
-              överlinje="För privatpersoner"
-              titel="Jobba när det passar dig"
-              text="Hitta extrajobb i din stad, sök på en minut och ha koll på allt i appen. Du bestämmer själv vad du tackar ja till."
-            />
-            <div className="grid gap-x-8 gap-y-10 sm:grid-cols-3">
+            {/* För dig som söker jobb */}
+            <p className="text-[13px] font-semibold uppercase tracking-wider text-primär">
+              För dig som söker jobb
+            </p>
+            <div className="mt-6 grid gap-x-8 gap-y-10 sm:grid-cols-3">
               {PRIVAT_STEG.map((s, i) => (
                 <Funktion key={s.titel} nr={`0${i + 1}`} {...s} />
               ))}
             </div>
+
+            {/* För företag */}
+            <p className="mt-16 text-[13px] font-semibold uppercase tracking-wider text-primär">
+              För företag
+            </p>
+            <div className="mt-6 grid gap-x-8 gap-y-10 sm:grid-cols-3">
+              {FÖRETAG_STEG.map((s, i) => (
+                <Funktion key={s.titel} nr={`0${i + 1}`} {...s} />
+              ))}
+            </div>
+
             <div className="mt-12 flex justify-center">
               <Knapp variant="primär" href="/registrera">
                 Skapa konto
@@ -287,6 +334,18 @@ export default function Marknadsforing() {
                   Logga in
                 </Knapp>
               </div>
+            </div>
+          </div>
+        </section>
+
+        {/* ── Vanliga frågor (FAQ) ───────────────────────────────────── */}
+        <section className="border-t border-kant bg-yta">
+          <div className="mx-auto max-w-innehåll px-5 py-24">
+            <SektionsIntro överlinje="Frågor & svar" titel="Vanliga frågor" />
+            <div className="mx-auto max-w-2xl border-b border-kant">
+              {FAQ.map((f) => (
+                <Fraga key={f.fraga} {...f} />
+              ))}
             </div>
           </div>
         </section>

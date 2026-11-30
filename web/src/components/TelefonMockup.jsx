@@ -4,10 +4,10 @@
 
 // Ett urval roller + deras färger ur appens palett (rollFärg i konstanter.js).
 const JOBB = [
-  { titel: 'Servitör – lunchpass', stad: 'Stockholm', lon: '185 kr/tim', roll: 'Restaurang', färg: '#2563eb' },
-  { titel: 'Lagermedarbetare', stad: 'Göteborg', lon: '172 kr/tim', roll: 'Lager', färg: '#ea580c' },
-  { titel: 'Butikssäljare helg', stad: 'Malmö', lon: '168 kr/tim', roll: 'Butik', färg: '#16a34a' },
-  { titel: 'Eventvärd', stad: 'Uppsala', lon: '195 kr/tim', roll: 'Event', färg: '#9333ea' },
+  { titel: 'Sommarschema – servitör', stad: 'Stockholm', lon: '185 kr/tim', roll: 'Restaurang', färg: '#2563eb' },
+  { titel: 'Lagermedarbetare – pass', stad: 'Göteborg', lon: '172 kr/tim', roll: 'Lager', färg: '#ea580c' },
+  { titel: 'Butikssäljare – vintersäsong', stad: 'Malmö', lon: '168 kr/tim', roll: 'Butik', färg: '#16a34a' },
+  { titel: 'Eventvärd – extrapass', stad: 'Uppsala', lon: '195 kr/tim', roll: 'Event', färg: '#9333ea' },
 ];
 
 function Telefon({ children, className = '' }) {
