@@ -147,7 +147,7 @@ export default function ChattTråd() {
           <div className="shrink-0">
             <Link
               href="/chatt"
-              className="text-[14px] font-semibold text-text-dämpad hover:text-text"
+              className="block text-[14px] font-semibold text-text-dämpad hover:text-text"
             >
               ← Meddelanden
             </Link>
