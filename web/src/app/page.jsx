@@ -50,7 +50,7 @@ const FAQ = [
   },
   {
     fraga: 'Hur fungerar tidrapporterna?',
-    svar: 'Efter avslutat pass skapas en tidrapport automatiskt utifrån schemat. Du kan enkelt godkänna den – eller bestrida den om tiderna behöver justeras – innan lönen betalas ut.',
+    svar: 'Efter avslutat pass skapas din tidrapport och du kan enkelt godkänna den – eller bestrida den om tiderna behöver justeras – innan lönen betalas ut.',
   },
   {
     fraga: 'Vad kostar det för företag och hur sköts det administrativa?',
