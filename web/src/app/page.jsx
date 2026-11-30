@@ -205,7 +205,7 @@ export default function Marknadsforing() {
               </p>
               <h2 className="rubrik-l mt-3 text-text">FastGig lanserar snart 🚀</h2>
               <p className="mx-auto mt-4 max-w-lg text-[17px] leading-relaxed text-text-dämpad">
-                Vi bygger den enklaste plattformen för flexibla jobb och kortare uppdrag.
+                Vi bygger den enklaste plattformen för flexibla jobb, säsongsjobb och extrapass.
                 Skriv upp dig på vår väntlista så är du först att få veta när vi öppnar.
               </p>
               <div className="mt-8 flex justify-center">
