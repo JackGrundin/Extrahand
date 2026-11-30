@@ -163,7 +163,7 @@ export default function Marknadsforing() {
                   utan pappersstrul.
                 </h1>
                 <p className="anim-fade-up d-2 mx-auto mt-6 max-w-xl text-[18px] leading-relaxed text-text-dämpad lg:mx-0">
-                  Signera anställningsavtal och försäkringar en gång i appen och
+                  Signera ditt anställningsavtal en gång i appen och
                   jobba på alla pass – välj själv om du vill ha lönen direkt eller
                   den 25:e. Företag betalar först efter utfört jobb och slipper all
                   löneadministration.
