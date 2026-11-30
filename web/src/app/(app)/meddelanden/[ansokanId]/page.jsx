@@ -118,7 +118,7 @@ export default function ChattTråd() {
   return (
     <div className="mx-auto flex h-[calc(100vh-7rem)] max-w-2xl flex-col">
       <div className="shrink-0">
-        <Link href="/meddelanden" className="text-[14px] font-semibold text-text-dämpad hover:text-text">
+        <Link href="/meddelanden" className="block text-[14px] font-semibold text-text-dämpad hover:text-text">
           ← Meddelanden
         </Link>
         {/* Namnet är klickbart och leder till den sökandes profil. */}
