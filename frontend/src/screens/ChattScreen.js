@@ -431,6 +431,14 @@ export default function ChattScreen({ route, navigation }) {
       const t = new Date(v).getTime();
       return Number.isNaN(t) ? 0 : t;
     };
+    // Den senaste tidrapporten i HELA konversationen (över alla pass). På ett schema
+    // ligger varje pass i en egen ansökan med en egen rapport, så "senaste per pass"
+    // räcker inte för att dölja de godkända – jämför globalt.
+    const allaRapporter = pass.flatMap((p) => p.tidrapporter ?? (p.tidrapport ? [p.tidrapport] : []));
+    const senasteRapportId = allaRapporter.reduce(
+      (bäst, r) => (bäst && tidVärde(bäst.created_at ?? bäst.datum) >= tidVärde(r.created_at ?? r.datum) ? bäst : r),
+      null,
+    )?.id ?? null;
     const poster = [
       ...meddelanden.map((m) => ({ typ: 'meddelande', tid: tidVärde(m.created_at), data: m, key: `m-${m.id}` })),
       ...förfrågningar.map((f) => ({ typ: 'förfrågan', tid: tidVärde(f.skapad_datum), data: f, key: `f-${f.id}` })),
@@ -450,9 +458,11 @@ export default function ChattScreen({ route, navigation }) {
         return rapporter.flatMap((r, i) => {
           const ärSenaste = i === rapporter.length - 1;
 
-          // Godkända tidrapporter som inte är den senaste döljs – de är klara och
-          // klottrar annars ned tidslinjen på scheman med många pass.
-          if (r.status === 'godkänd' && !ärSenaste) return [];
+          // Godkända tidrapporter som inte är den senaste i hela konversationen döljs –
+          // de är klara och klottrar annars ned tidslinjen på scheman med många pass.
+          // Väntande/bestridda visas alltid. (ärSenaste nedan är per pass och styr
+          // bara korrigeringsknappen på passets senaste rapport.)
+          if (r.status === 'godkänd' && r.id !== senasteRapportId) return [];
 
           const tid = tidVärde(r.created_at ?? r.datum);
           const poster = [{

@@ -162,7 +162,14 @@ export default function TidrapportSektionFöretag({ ansökanId, jobbTitel, schem
 
   if (!rapporter.length) return null;
 
-  const flera = rapporter.length > 1;
+  // Godkända tidrapporter som inte är den senaste döljs – de är klara och klottrar annars
+  // ned ett schema med många pass. Väntande/bestridda visas alltid, och den allra senaste
+  // rapporten visas oavsett status så att nuläget alltid syns. Listan är sorterad stigande
+  // på datum, så den sista posten är den senaste.
+  const senasteId = rapporter[rapporter.length - 1]?.id;
+  const synliga = rapporter.filter((r) => r.status !== 'godkänd' || r.id === senasteId);
+
+  const flera = synliga.length > 1;
 
   return (
     <div className="mt-3 border-t border-kant pt-4">
@@ -173,7 +180,7 @@ export default function TidrapportSektionFöretag({ ansökanId, jobbTitel, schem
       {fel && <p className="mt-2 text-[13px] text-fel">{fel}</p>}
 
       <div className="mt-2 flex flex-col divide-y divide-kant">
-        {rapporter.map((r) => (
+        {synliga.map((r) => (
           <div key={r.id} className="py-4 first:pt-0 last:pb-0">
             <TidrapportKortFöretag rapport={r} jobbTitel={jobbTitel} visaDatum={flera} onKlar={hämta} />
           </div>
