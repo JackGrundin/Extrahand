@@ -112,19 +112,35 @@ export default function TelefonMockup() {
     <div
       aria-hidden="true"
       className="relative mx-auto h-[540px] w-[300px] sm:w-[400px]"
+      style={{ perspective: '1000px' }}
     >
       {/* Bakre telefon – chatt (roterad, bakom). Döljs på små skärmar. */}
-      <div className="absolute right-0 top-0 z-0 hidden rotate-[7deg] sm:block">
+      <div
+        className="absolute right-0 top-0 z-0 hidden sm:block"
+        style={{
+          transform: 'rotate(7deg) rotateY(-12deg)',
+          filter: 'drop-shadow(0 32px 48px rgba(0,0,0,0.25))',
+        }}
+      >
         <Telefon>
           <ChattSkärm />
         </Telefon>
       </div>
 
-      {/* Främre telefon – jobblista. Centrerad på mobil, åt vänster på desktop. */}
-      <div className="absolute bottom-0 left-1/2 z-10 -translate-x-1/2 rotate-[-2deg] sm:left-0 sm:translate-x-0">
-        <Telefon>
-          <JobblistaSkärm />
-        </Telefon>
+      {/* Främre telefon – jobblista. Centrerad på mobil, åt vänster på desktop.
+          Tailwind sköter positionering/centrering på den yttre div:en; 3D-rotationen
+          och skuggan ligger på den inre så att -translate-x-1/2 inte skrivs över. */}
+      <div className="absolute bottom-0 left-1/2 z-10 -translate-x-1/2 sm:left-0 sm:translate-x-0">
+        <div
+          style={{
+            transform: 'rotate(-2deg) rotateY(8deg)',
+            filter: 'drop-shadow(0 40px 60px rgba(0,0,0,0.30))',
+          }}
+        >
+          <Telefon>
+            <JobblistaSkärm />
+          </Telefon>
+        </div>
       </div>
     </div>
   );
