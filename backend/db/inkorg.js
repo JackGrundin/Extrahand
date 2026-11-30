@@ -14,16 +14,54 @@ const supabase = createClient(
 );
 
 // Slår upp jobbtitel per ansökan. Används för tidrapport-/bestridandeposter som bara
-// känner till ansokan_id. Returnerar en map ansokan_id → { titel, jobbId, schemaId }.
+// känner till ansokan_id. Returnerar en map ansokan_id →
+// { titel, jobbId, schemaId, annonsAnsokanId }. För schemats pass-ansökningar pekar
+// annonsAnsokanId på schemats annons-ansökan så att inkorgen kan gruppera per schema och
+// öppna rätt chatt; för enstaka pass är schemaId och annonsAnsokanId NULL.
 async function titlarPerAnsökan(ansokanIds) {
   const unika = [...new Set(ansokanIds.filter(Boolean))];
   if (!unika.length) return {};
 
   const ansökningar = await hämtaIBitar(unika, bit =>
-    supabase.from('ansokningar').select('id, jobb_id').in('id', bit));
+    supabase.from('ansokningar').select('id, jobb_id, sokande_id').in('id', bit));
   const jobb = await hämtaIBitar(ansökningar.map(a => a.jobb_id), bit =>
-    supabase.from('Jobb').select('id, Titel, schema_id').in('id', bit));
+    supabase.from('Jobb').select('id, Titel, schema_id, schema_pass_id').in('id', bit));
   const jobbMap = Object.fromEntries(jobb.map(j => [j.id, j]));
+
+  // Pass-ansökningar (schema_id + schema_pass_id satta) ska navigera till schemats
+  // annons-chatt, inte till pass-jobbet. Annons-jobbet härleds ur Jobb (schema_id satt,
+  // schema_pass_id NULL) – samma mönster som .is('schema_pass_id', null) i db/jobb.js,
+  // inte via scheman.annons_jobb_id. Sedan slås annons-ansökan upp per
+  // (annons-jobbets id, sokande_id). Samma person är godkänd för hela schemat, så
+  // uppslaget är entydigt.
+  const passAnsökningar = ansökningar.filter(a => {
+    const j = jobbMap[a.jobb_id];
+    return j?.schema_id && j?.schema_pass_id;
+  });
+  const annonsAnsokanPerAnsökan = {};
+  if (passAnsökningar.length) {
+    const schemaIds = [...new Set(passAnsökningar.map(a => jobbMap[a.jobb_id].schema_id))];
+    const annonsJobb = await hämtaIBitar(schemaIds, bit =>
+      supabase.from('Jobb').select('id, schema_id').is('schema_pass_id', null).in('schema_id', bit));
+    const annonsJobbPerSchema = Object.fromEntries((annonsJobb || []).map(j => [j.schema_id, j.id]));
+    const annonsJobbIds = [...new Set(Object.values(annonsJobbPerSchema).filter(Boolean))];
+
+    const annonsAnsökningar = annonsJobbIds.length
+      ? await hämtaIBitar(annonsJobbIds, bit =>
+          supabase.from('ansokningar').select('id, jobb_id, sokande_id').in('jobb_id', bit))
+      : [];
+    const annonsMap = {};
+    for (const aa of annonsAnsökningar) {
+      annonsMap[`${aa.jobb_id}:${aa.sokande_id}`] = aa.id;
+    }
+
+    for (const a of passAnsökningar) {
+      const annonsJobbId = annonsJobbPerSchema[jobbMap[a.jobb_id].schema_id];
+      annonsAnsokanPerAnsökan[a.id] = annonsJobbId != null
+        ? (annonsMap[`${annonsJobbId}:${a.sokande_id}`] ?? null)
+        : null;
+    }
+  }
 
   const map = {};
   for (const a of ansökningar) {
@@ -32,6 +70,7 @@ async function titlarPerAnsökan(ansokanIds) {
       titel: j?.Titel ?? null,
       jobbId: a.jobb_id ?? null,
       schemaId: j?.schema_id ?? null,
+      annonsAnsokanId: annonsAnsokanPerAnsökan[a.id] ?? null,
     };
   }
   return map;
@@ -75,7 +114,8 @@ async function inkorgFöretag(företagId) {
     undertext: 'Godkänn tidrapport',
     ansokanId: r.ansokan_id,
     jobbId: null,
-    schemaId: null,
+    schemaId: titlar[r.ansokan_id]?.schemaId ?? null,
+    annonsAnsokanId: titlar[r.ansokan_id]?.annonsAnsokanId ?? null,
     skapad_at: r.created_at ?? null,
   }));
 
@@ -85,7 +125,8 @@ async function inkorgFöretag(företagId) {
     undertext: 'Tidrapporten är bestridd – skicka korrigerad',
     ansokanId: r.ansokan_id,
     jobbId: null,
-    schemaId: null,
+    schemaId: titlar[r.ansokan_id]?.schemaId ?? null,
+    annonsAnsokanId: titlar[r.ansokan_id]?.annonsAnsokanId ?? null,
     skapad_at: r.bestridd_at ?? r.created_at ?? null,
   }));
 
@@ -151,7 +192,8 @@ async function inkorgPrivatperson(användareId) {
     undertext: 'Bekräfta arbetstid',
     ansokanId: r.ansokan_id,
     jobbId: null,
-    schemaId: null,
+    schemaId: titlar[r.ansokan_id]?.schemaId ?? null,
+    annonsAnsokanId: titlar[r.ansokan_id]?.annonsAnsokanId ?? null,
     skapad_at: r.created_at ?? null,
   }));
 

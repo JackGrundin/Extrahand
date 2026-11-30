@@ -125,6 +125,35 @@ function länkFör(post, ärFöretag) {
   }
 }
 
+// Schemats pass-tidrapporter ger en post var (ett pass-jobb per pass), alla med samma
+// schematitel. Kollapsa dem till ETT kort per schema som öppnar schemats annons-chatt via
+// annonsAnsokanId. Enstaka pass (schemaId saknas) passerar oförändrade.
+function grupperaPoster(poster) {
+  const resultat = [];
+  const grupper = new Map(); // schemaId → index i resultat
+
+  for (const post of poster) {
+    const ärTidrapport = post.typ === 'tidrapport' || post.typ === 'bestridande';
+    if (ärTidrapport && post.schemaId != null) {
+      const index = grupper.get(post.schemaId);
+      if (index != null) {
+        resultat[index]._antal += 1;
+        continue;
+      }
+      grupper.set(post.schemaId, resultat.length);
+      resultat.push({ ...post, ansokanId: post.annonsAnsokanId ?? null, _antal: 1 });
+      continue;
+    }
+    resultat.push(post);
+  }
+
+  return resultat.map((p) =>
+    p._antal
+      ? { ...p, undertext: `${p._antal} tidrapport${p._antal === 1 ? '' : 'er'} väntar godkännande` }
+      : p,
+  );
+}
+
 export default function InkorgsSida() {
   const { användare } = useAuth();
   const [poster, setPoster] = useState([]);
@@ -175,7 +204,7 @@ export default function InkorgsSida() {
         </div>
       ) : (
         <div className="mt-6 flex flex-col gap-3">
-          {poster.map((post, i) => (
+          {grupperaPoster(poster).map((post, i) => (
             <button
               key={`${post.typ}-${post.ansokanId ?? post.jobbId ?? post.schemaId ?? i}`}
               type="button"

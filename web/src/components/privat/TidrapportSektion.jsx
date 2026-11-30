@@ -1,8 +1,10 @@
 'use client';
 
-// Tidrapportsektion för privatpersonens "Mina pass" – visas under genomförda pass.
-// Hämtar rapporten för ansökan, visar belopp/timmar och låter personen godkänna
-// eller bestrida. Speglar ChattScreens tidrapportskort i appen.
+// Tidrapportsektion för privatpersonens chatt/"Mina pass" – visas under genomförda pass.
+// För ett enstaka pass hämtas rapporten för ansökan; för ett schema (schemaId satt) hämtas
+// ALLA passens tidrapporter samlat, eftersom de hänger på pass-jobbens ansökningar och inte
+// på annons-ansökan som chatten öppnas mot. Varje rapport visas som ett eget kort med
+// godkänn/bestrid. Speglar ChattScreens tidrapportskort i appen.
 import { useCallback, useEffect, useState } from 'react';
 import Knapp from '@/components/ui/Knapp';
 import Besked from '@/components/ui/Besked';
@@ -19,36 +21,26 @@ function formatBelopp(kr) {
   }).format(kr);
 }
 
-export default function TidrapportSektion({ ansökanId }) {
+function formatDatum(datum) {
+  if (!datum) return null;
+  const d = new Date(datum);
+  if (Number.isNaN(d.getTime())) return null;
+  return new Intl.DateTimeFormat('sv-SE', { weekday: 'short', day: 'numeric', month: 'short' }).format(d);
+}
+
+// Ett enskilt tidrapportskort med egen status och godkänn/bestrid. visaDatum sätts för
+// schemalistan så att personen kan skilja passen åt.
+function TidrapportKort({ rapport: initial, visaDatum }) {
   const { användare } = useAuth();
-  const [rapport, setRapport] = useState(null);
-  const [laddar, setLaddar] = useState(true);
+  const [rapport, setRapport] = useState(initial);
   const [fel, setFel] = useState('');
   const [besked, setBesked] = useState('');
-
-  // Bestridandeläge
   const [bestriderVis, setBestriderVis] = useState(false);
   const [orsak, setOrsak] = useState('');
   const [skickar, setSkickar] = useState(false);
 
-  const hämta = useCallback(async () => {
-    setLaddar(true);
-    setFel('');
-    try {
-      const r = await api.hämtaTidrapport(ansökanId);
-      setRapport(r ?? null);
-    } catch (f) {
-      // 404 = ingen rapport ännu, det är OK
-      if (!f?.message?.includes('404')) setFel(felText(f));
-      setRapport(null);
-    } finally {
-      setLaddar(false);
-    }
-  }, [ansökanId]);
-
-  useEffect(() => {
-    hämta();
-  }, [hämta]);
+  // Håll kortet i synk om föräldern hämtar om listan.
+  useEffect(() => { setRapport(initial); }, [initial]);
 
   async function godkänn() {
     setSkickar(true);
@@ -57,8 +49,6 @@ export default function TidrapportSektion({ ansökanId }) {
       await api.godkännRapport(rapport.id);
       setBesked('Tidrapporten är godkänd! 🎉');
       setRapport((prev) => ({ ...prev, status: 'godkänd' }));
-      // Hämta om så att det serverberäknade lönedatumet ("Lön betalas ut …") kommer med.
-      hämta();
     } catch (f) {
       setFel(felText(f));
     } finally {
@@ -85,16 +75,6 @@ export default function TidrapportSektion({ ansökanId }) {
     }
   }
 
-  if (laddar) {
-    return (
-      <div className="mt-3 border-t border-kant pt-3">
-        <div className="h-4 w-32 animate-pulse rounded bg-yta-dämpad" />
-      </div>
-    );
-  }
-
-  if (!rapport) return null;
-
   // Netto = brutto minus löneavdrag
   const netto =
     rapport.totalt_belopp != null && rapport.avdrag_belopp != null
@@ -113,11 +93,13 @@ export default function TidrapportSektion({ ansökanId }) {
     bestridd: 'Bestridd – väntar på ny rapport',
   }[rapport.status] ?? rapport.status;
 
+  const datumText = visaDatum ? formatDatum(rapport.datum) : null;
+
   return (
-    <div className="mt-3 border-t border-kant pt-4">
-      <p className="text-[13px] font-bold uppercase tracking-wide text-text-svag">
-        Tidrapport
-      </p>
+    <div>
+      {datumText && (
+        <p className="text-[13px] font-bold text-text">{datumText}</p>
+      )}
 
       {/* Belopps-rad */}
       <div className="mt-2 flex flex-wrap gap-x-6 gap-y-1">
@@ -217,6 +199,65 @@ export default function TidrapportSektion({ ansökanId }) {
           )}
         </>
       )}
+    </div>
+  );
+}
+
+export default function TidrapportSektion({ ansökanId, schemaId }) {
+  const [rapporter, setRapporter] = useState([]);
+  const [laddar, setLaddar] = useState(true);
+  const [fel, setFel] = useState('');
+
+  const hämta = useCallback(async () => {
+    setLaddar(true);
+    setFel('');
+    try {
+      if (schemaId) {
+        // Schemachatten: alla passens tidrapporter samlat.
+        const lista = await api.hämtaSchemaTidrapporter(schemaId);
+        setRapporter(Array.isArray(lista) ? lista : []);
+      } else {
+        const r = await api.hämtaTidrapport(ansökanId);
+        setRapporter(r ? [r] : []);
+      }
+    } catch (f) {
+      // 404 = ingen rapport ännu, det är OK
+      if (!f?.message?.includes('404')) setFel(felText(f));
+      setRapporter([]);
+    } finally {
+      setLaddar(false);
+    }
+  }, [ansökanId, schemaId]);
+
+  useEffect(() => {
+    hämta();
+  }, [hämta]);
+
+  if (laddar) {
+    return (
+      <div className="mt-3 border-t border-kant pt-3">
+        <div className="h-4 w-32 animate-pulse rounded bg-yta-dämpad" />
+      </div>
+    );
+  }
+
+  if (fel) return <div className="mt-3"><Besked typ="fel">{fel}</Besked></div>;
+  if (!rapporter.length) return null;
+
+  const flera = rapporter.length > 1;
+
+  return (
+    <div className="mt-3 border-t border-kant pt-4">
+      <p className="text-[13px] font-bold uppercase tracking-wide text-text-svag">
+        {flera ? 'Tidrapporter' : 'Tidrapport'}
+      </p>
+      <div className="mt-2 flex flex-col divide-y divide-kant">
+        {rapporter.map((r) => (
+          <div key={r.id} className="py-4 first:pt-0 last:pb-0">
+            <TidrapportKort rapport={r} visaDatum={flera} />
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

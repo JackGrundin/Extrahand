@@ -77,7 +77,8 @@ export default function ChattTråd() {
           (x) => String(x.id) === String(ansokanId)
         );
         if (a) {
-          setMeta({ foretagNamn: a.foretagNamn, jobbTitel: a.jobbTitel });
+          // schemaId satt (annons-ansökan) → TidrapportSektion hämtar hela schemats pass.
+          setMeta({ foretagNamn: a.foretagNamn, jobbTitel: a.jobbTitel, schemaId: a.schemaId ?? null });
           setMotpartId(a.foretagId ?? null);
           hämtaFörfrågningar(a.foretagId);
         }
@@ -217,8 +218,9 @@ export default function ChattTråd() {
                 );
               })
             )}
-            {/* Tidrapportskort sist i tidslinjen – self-fetchar och renderar null utan rapport. */}
-            <TidrapportSektion ansökanId={ansokanId} />
+            {/* Tidrapportskort sist i tidslinjen – self-fetchar och renderar null utan rapport.
+                För ett schema (schemaId satt) visas alla passens rapporter samlat. */}
+            <TidrapportSektion ansökanId={ansokanId} schemaId={meta?.schemaId} />
             <div ref={bottenRef} />
           </div>
 

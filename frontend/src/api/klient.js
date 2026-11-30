@@ -222,6 +222,9 @@ export const api = {
   // Tidrapporter
   skapaRapport: (kropp) => anrop('POST', '/tidrapporter', kropp),
   hämtaTidrapport: (ansokningId) => anrop('GET', `/tidrapporter/ansokan/${ansokningId}`),
+  // Alla tidrapporter för ett schemas pass – schemachatten öppnas mot annons-ansökan men
+  // tidrapporterna hänger på pass-jobbens ansökningar.
+  hämtaSchemaTidrapporter: (schemaId) => anrop('GET', `/tidrapporter/schema/${schemaId}`),
   uppdateraTidrapportStatus: (id, status) => anrop('PATCH', `/tidrapporter/${id}/status`, { status }),
   bestridTidrapport: (id, orsak) => anrop('PATCH', `/tidrapporter/${id}/status`, { status: 'bestridd', orsak }),
   allaRapporter: (fromDate, toDate) => anrop('GET', `/tidrapporter/alla${fromDate || toDate ? `?${fromDate ? 'fromDate=' + fromDate : ''}${fromDate && toDate ? '&' : ''}${toDate ? 'toDate=' + toDate : ''}` : ''}`),

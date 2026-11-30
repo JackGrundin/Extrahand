@@ -1,7 +1,8 @@
 const express = require('express');
 const { kräverInloggning, kräverTyp } = require('../middleware/auth');
-const { skapaTidrapport, uppdateraAutoTidrapport, hämtaTidrapportFörAnsökan, hämtaTidrapportViaId, uppdateraTidrapportStatus, hämtaAllaTidrapporter, hämtaTidrapporterFörFöretag, markeraTidrapportBetald } = require('../db/tidrapporter');
+const { skapaTidrapport, uppdateraAutoTidrapport, hämtaTidrapportFörAnsökan, hämtaTidrapportViaId, uppdateraTidrapportStatus, hämtaAllaTidrapporter, hämtaTidrapporterFörFöretag, markeraTidrapportBetald, hämtaSchemaTidrapporterFörAnvändare } = require('../db/tidrapporter');
 const { hämtaAnsökanViaId } = require('../db/ansokningar');
+const { hämtaSchemaViaId } = require('../db/scheman');
 const { hämtaJobbViaId } = require('../db/jobb');
 const { hämtaAnvändareViaId, hämtaPushToken } = require('../db/användare');
 const { skickaNotifikation } = require('../utils/pushNotifikation');
@@ -105,6 +106,33 @@ router.get('/ansokan/:ansokningId', kräverInloggning, async (req, res) => {
     res.json(rapport ?? null);
   } catch (fel) {
     console.error('Tidrapport hämtning fel:', fel);
+    res.status(500).json({ fel: 'Serverfel' });
+  }
+});
+
+// GET /api/tidrapporter/schema/:schemaId — alla tidrapporter för ett schemas pass.
+// Schemachatten öppnas mot annons-ansökan, men tidrapporterna hänger på pass-jobbens
+// ansökningar; det här samlar ihop dem så att chatten kan visa ett kort per pass.
+router.get('/schema/:schemaId', kräverInloggning, async (req, res) => {
+  try {
+    const schema = await hämtaSchemaViaId(req.params.schemaId);
+    if (!schema) return res.status(404).json({ fel: 'Schema hittades inte' });
+
+    // Företaget måste äga schemat; privatpersonen scopar på sitt eget sokande_id så att
+    // ingen kan räkna upp schema-id och läsa andras timmar, OB, avdrag och utbetalning.
+    let anvandareId = null;
+    if (schema.foretag_id === req.användare.id) {
+      anvandareId = null; // företaget ser schemats tilldelade person
+    } else if (req.användare.typ === 'privatperson') {
+      anvandareId = req.användare.id;
+    } else {
+      return res.status(403).json({ fel: 'Åtkomst nekad' });
+    }
+
+    const rapporter = await hämtaSchemaTidrapporterFörAnvändare(req.params.schemaId, { anvandareId });
+    res.json(rapporter);
+  } catch (fel) {
+    console.error('Schema-tidrapporter fel:', fel);
     res.status(500).json({ fel: 'Serverfel' });
   }
 });

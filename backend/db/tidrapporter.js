@@ -1,6 +1,7 @@
 const { createClient } = require('@supabase/supabase-js');
 const ws = require('ws');
 const { beräknaLönedatum } = require('../utils/lonedatum');
+const { hämtaIBitar } = require('./ansokningar');
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -254,4 +255,50 @@ async function markeraEskaleringHanterad(id) {
   if (error) throw error;
 }
 
-module.exports = { skapaTidrapport, uppdateraAutoTidrapport, hämtaTidrapportFörAnsökan, hämtaTidrapportViaId, uppdateraTidrapportStatus, hämtaAllaTidrapporter, hämtaTidrapporterFörFöretag, markeraTidrapportBetald, hämtaBestridandenAttEskalera, krävEskalering, markeraEskaleringHanterad };
+// Alla tidrapporter för ett schemas pass-jobb. Schemachatten öppnas mot annons-ansökan,
+// men tidrapporterna hänger på pass-jobbens ansökningar – den här samlar ihop dem så att
+// chatten kan visa ett kort per pass. Scopa med anvandareId (privatpersonen ser bara sina
+// egna); utelämnas det ser företaget schemats tilldelade person.
+async function hämtaSchemaTidrapporterFörAnvändare(schemaId, { anvandareId = null } = {}) {
+  // Pass-jobben (schema_pass_id satt) bär passens ansökningar och tidrapporter.
+  const { data: passJobb, error: jobbFel } = await supabase
+    .from('Jobb')
+    .select('id')
+    .eq('schema_id', schemaId)
+    .not('schema_pass_id', 'is', null);
+  if (jobbFel) throw jobbFel;
+  if (!passJobb || !passJobb.length) return [];
+
+  // Ett schema ger en ansökan per pass → listorna växer snabbt, därav hämtaIBitar.
+  const ansökningar = await hämtaIBitar(passJobb.map(j => j.id), bit => {
+    let q = supabase.from('ansokningar').select('id').in('jobb_id', bit);
+    if (anvandareId != null) q = q.eq('sokande_id', anvandareId);
+    return q;
+  });
+  if (!ansökningar.length) return [];
+
+  const tidrapporter = await hämtaIBitar(ansökningar.map(a => a.id), bit =>
+    supabase.from('tidrapporter').select('*').in('ansokan_id', bit));
+  if (!tidrapporter.length) return [];
+
+  // Lönedatum ("Lön betalas ut …") på godkända rapporter – samma beräkning som
+  // GET /tidrapporter/ansokan/:id. Slås upp per person för robusthet.
+  const godkända = tidrapporter.filter(r => r.status === 'godkänd');
+  if (godkända.length) {
+    const personIds = [...new Set(godkända.map(r => r.anvandare_id))];
+    const { data: personer } = await supabase
+      .from('användare')
+      .select('id, utbetalning_installning')
+      .in('id', personIds);
+    const installningMap = Object.fromEntries((personer || []).map(p => [p.id, p.utbetalning_installning ?? 'direkt']));
+    for (const r of godkända) {
+      r.lonedatum = beräknaLönedatum(r.godkand_at, installningMap[r.anvandare_id] ?? 'direkt', r.created_at);
+    }
+  }
+
+  // Stigande på datum – samma ordning som enstaka pass visas i chatten.
+  tidrapporter.sort((a, b) => new Date(a.datum ?? a.created_at) - new Date(b.datum ?? b.created_at));
+  return tidrapporter;
+}
+
+module.exports = { skapaTidrapport, uppdateraAutoTidrapport, hämtaTidrapportFörAnsökan, hämtaTidrapportViaId, uppdateraTidrapportStatus, hämtaAllaTidrapporter, hämtaTidrapporterFörFöretag, markeraTidrapportBetald, hämtaBestridandenAttEskalera, krävEskalering, markeraEskaleringHanterad, hämtaSchemaTidrapporterFörAnvändare };

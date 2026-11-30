@@ -3,7 +3,9 @@
 // Tidrapportsektion för FÖRETAGETS chatt-tråd (/meddelanden/[ansokanId]). Speglar
 // appens ChattScreen: företaget ser tidrapporten, och vid bestridande både orsaken och
 // de föreslagna korrigerade tiderna, samt en knapp för att skicka en korrigerad rapport.
-// Self-fetchar rapporten och refetchar på realtidssignal (Supabase Broadcast).
+// För ett enstaka pass hämtas rapporten för ansökan; för ett schema (schemaId satt) hämtas
+// ALLA passens tidrapporter samlat, eftersom de hänger på pass-jobbens ansökningar och inte
+// på annons-ansökan som chatten öppnas mot. Refetchar på realtidssignal (Supabase Broadcast).
 import { useCallback, useEffect, useState } from 'react';
 import Knapp from '@/components/ui/Knapp';
 import AvslutaPassModal from '@/components/app/AvslutaPassModal';
@@ -16,37 +18,10 @@ function formatBelopp(kr) {
   return new Intl.NumberFormat('sv-SE', { style: 'currency', currency: 'SEK', maximumFractionDigits: 0 }).format(kr);
 }
 
-export default function TidrapportSektionFöretag({ ansökanId, jobbTitel }) {
-  const [rapport, setRapport] = useState(null);
-  const [laddar, setLaddar] = useState(true);
-  const [fel, setFel] = useState('');
+// Ett enskilt tidrapportskort. visaDatum sätts för schemalistan så att företaget kan skilja
+// passen åt. onKlar hämtar om listan efter en korrigering.
+function TidrapportKortFöretag({ rapport, jobbTitel, visaDatum, onKlar }) {
   const [modalVisas, setModalVisas] = useState(false);
-
-  const hämta = useCallback(async () => {
-    try {
-      const r = await api.hämtaTidrapport(ansökanId);
-      setRapport(r ?? null);
-    } catch (f) {
-      if (!f?.message?.includes('404')) setFel(felText(f));
-      setRapport(null);
-    } finally {
-      setLaddar(false);
-    }
-  }, [ansökanId]);
-
-  useEffect(() => { hämta(); }, [hämta]);
-  // Privatpersonen godkänner/bestrider → backend pingar företaget → hämta om rapporten.
-  useRealtidsPing(() => { hämta(); });
-
-  if (laddar) {
-    return (
-      <div className="mt-3 border-t border-kant pt-3">
-        <div className="h-4 w-32 animate-pulse rounded bg-yta-dämpad" />
-      </div>
-    );
-  }
-
-  if (!rapport) return null;
 
   const netto = rapport.totalt_belopp != null && rapport.avdrag_belopp != null
     ? rapport.totalt_belopp - rapport.avdrag_belopp
@@ -72,9 +47,13 @@ export default function TidrapportSektionFöretag({ ansökanId, jobbTitel }) {
     ob_tillagg: rapport.ob_tillagg,
   };
 
+  const datumText = visaDatum ? formatDagDatum(rapport.datum) : null;
+
   return (
-    <div className="mt-3 border-t border-kant pt-4">
-      <p className="text-[13px] font-bold uppercase tracking-wide text-text-svag">Tidrapport</p>
+    <div>
+      {datumText && (
+        <p className="text-[13px] font-bold text-text">{datumText}</p>
+      )}
 
       <div className="mt-2 flex flex-wrap gap-x-6 gap-y-1">
         <div>
@@ -121,8 +100,6 @@ export default function TidrapportSektionFöretag({ ansökanId, jobbTitel }) {
         </div>
       )}
 
-      {fel && <p className="mt-3 text-[13px] text-fel">{fel}</p>}
-
       {(kanSkickaKorrigerad || kanKorrigeraPåPlats) && (
         <div className="mt-4">
           <Knapp variant="primär" storlek="liten" onClick={() => setModalVisas(true)}>
@@ -134,15 +111,74 @@ export default function TidrapportSektionFöretag({ ansökanId, jobbTitel }) {
       {modalVisas && (
         <AvslutaPassModal
           jobb={jobbFörModal}
-          ansokanId={ansökanId}
+          ansokanId={rapport.ansokan_id}
           rubrik="Korrigerad tidrapport"
           knappText="Skicka rapport"
           // Auto-väntar rättas på plats (korrigera); en bestriden blir en ny rapport (default POST).
           onSkicka={kanKorrigeraPåPlats ? ((kropp) => api.korrigeraTidrapport(rapport.id, kropp)) : undefined}
           onStäng={() => setModalVisas(false)}
-          onKlar={() => { setModalVisas(false); hämta(); }}
+          onKlar={() => { setModalVisas(false); onKlar(); }}
         />
       )}
+    </div>
+  );
+}
+
+export default function TidrapportSektionFöretag({ ansökanId, jobbTitel, schemaId }) {
+  const [rapporter, setRapporter] = useState([]);
+  const [laddar, setLaddar] = useState(true);
+  const [fel, setFel] = useState('');
+
+  const hämta = useCallback(async () => {
+    try {
+      if (schemaId) {
+        // Schemachatten: alla passens tidrapporter samlat.
+        const lista = await api.hämtaSchemaTidrapporter(schemaId);
+        setRapporter(Array.isArray(lista) ? lista : []);
+      } else {
+        const r = await api.hämtaTidrapport(ansökanId);
+        setRapporter(r ? [r] : []);
+      }
+      setFel('');
+    } catch (f) {
+      if (!f?.message?.includes('404')) setFel(felText(f));
+      setRapporter([]);
+    } finally {
+      setLaddar(false);
+    }
+  }, [ansökanId, schemaId]);
+
+  useEffect(() => { hämta(); }, [hämta]);
+  // Privatpersonen godkänner/bestrider → backend pingar företaget → hämta om rapporterna.
+  useRealtidsPing(() => { hämta(); });
+
+  if (laddar) {
+    return (
+      <div className="mt-3 border-t border-kant pt-3">
+        <div className="h-4 w-32 animate-pulse rounded bg-yta-dämpad" />
+      </div>
+    );
+  }
+
+  if (!rapporter.length) return null;
+
+  const flera = rapporter.length > 1;
+
+  return (
+    <div className="mt-3 border-t border-kant pt-4">
+      <p className="text-[13px] font-bold uppercase tracking-wide text-text-svag">
+        {flera ? 'Tidrapporter' : 'Tidrapport'}
+      </p>
+
+      {fel && <p className="mt-2 text-[13px] text-fel">{fel}</p>}
+
+      <div className="mt-2 flex flex-col divide-y divide-kant">
+        {rapporter.map((r) => (
+          <div key={r.id} className="py-4 first:pt-0 last:pb-0">
+            <TidrapportKortFöretag rapport={r} jobbTitel={jobbTitel} visaDatum={flera} onKlar={hämta} />
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

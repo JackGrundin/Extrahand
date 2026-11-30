@@ -60,7 +60,8 @@ export default function ChattTråd() {
       .then((konv) => {
         const k = (Array.isArray(konv) ? konv : []).find((x) => String(x.id) === String(ansokanId));
         if (k) {
-          setMeta({ sökandeNamn: k.sökandeNamn, jobbTitel: k.jobbTitel });
+          // schemaId satt (annons-ansökan) → TidrapportSektionFöretag hämtar hela schemats pass.
+          setMeta({ sökandeNamn: k.sökandeNamn, jobbTitel: k.jobbTitel, schemaId: k.schemaId ?? null });
           setMotpartId(k.sokande_id ?? null);
           hämtaFörfrågningar(k.sokande_id);
         }
@@ -182,7 +183,7 @@ export default function ChattTråd() {
           })
         )}
         {/* Tidrapportskort sist i tidslinjen – self-fetchar och renderar null utan rapport. */}
-        {!laddar && <TidrapportSektionFöretag ansökanId={ansokanId} jobbTitel={meta?.jobbTitel} />}
+        {!laddar && <TidrapportSektionFöretag ansökanId={ansokanId} jobbTitel={meta?.jobbTitel} schemaId={meta?.schemaId} />}
         <div ref={bottenRef} />
       </div>
 

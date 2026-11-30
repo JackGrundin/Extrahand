@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { View, Text, FlatList, TouchableOpacity, StyleSheet } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
@@ -23,6 +23,35 @@ const IKON_PER_TYP = {
   jobbforfragan: 'briefcase-outline',
 };
 
+// Schemats pass-tidrapporter ger en post var (ett pass-jobb per pass), alla med samma
+// schematitel. Kollapsa dem till ETT kort per schema som öppnar schemats annons-chatt via
+// annonsAnsokanId. Enstaka pass (schemaId saknas) passerar oförändrade.
+function grupperaPoster(poster) {
+  const resultat = [];
+  const grupper = new Map(); // schemaId → index i resultat
+
+  for (const post of poster) {
+    const ärTidrapport = post.typ === 'tidrapport' || post.typ === 'bestridande';
+    if (ärTidrapport && post.schemaId != null) {
+      const index = grupper.get(post.schemaId);
+      if (index != null) {
+        resultat[index]._antal += 1;
+        continue;
+      }
+      grupper.set(post.schemaId, resultat.length);
+      resultat.push({ ...post, ansokanId: post.annonsAnsokanId ?? null, _grupp: true, _antal: 1 });
+      continue;
+    }
+    resultat.push(post);
+  }
+
+  return resultat.map(p =>
+    p._grupp
+      ? { ...p, undertext: `${p._antal} tidrapport${p._antal === 1 ? '' : 'er'} väntar godkännande` }
+      : p
+  );
+}
+
 // Inkorgen (åtgärdslista) i appen – samma härledda underlag som webbens /inkorg. Posterna
 // försvinner automatiskt när åtgärden är utförd. Varje rad navigerar till rätt skärm utifrån
 // posttyp och medskickade id:n.
@@ -43,6 +72,9 @@ export default function InkorgsScreen({ navigation }) {
   }
 
   const refresh = useLoggaRefresh(hämta);
+
+  // Gruppera schema-tidrapporter till ett kort per schema innan listan renderas.
+  const synligaPoster = useMemo(() => grupperaPoster(poster), [poster]);
 
   // Hämta om vid fokus och räkna om flikbadgen (count nollas av sig själv när listan tömts).
   useFocusEffect(useCallback(() => { hämta(); uppdateraInkorg(); }, [uppdateraInkorg]));
@@ -98,7 +130,7 @@ export default function InkorgsScreen({ navigation }) {
       {refresh.LoggaOverlay}
       <FlatList
         style={styles.lista}
-        data={poster}
+        data={synligaPoster}
         keyExtractor={(item, i) => `${item.typ}-${item.ansokanId ?? item.jobbId ?? item.schemaId ?? i}`}
         removeClippedSubviews={true}
         maxToRenderPerBatch={10}

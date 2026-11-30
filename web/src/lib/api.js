@@ -236,6 +236,9 @@ export const api = {
   // beräknar alla belopp (timlön, påslag, OB, avdrag, datum).
   skapaRapport: (kropp) => anrop('POST', '/tidrapporter', kropp),
   hämtaTidrapport: (ansökanId) => anrop('GET', `/tidrapporter/ansokan/${ansökanId}`),
+  // Alla tidrapporter för ett schemas pass – schemachatten öppnas mot annons-ansökan men
+  // tidrapporterna hänger på pass-jobbens ansökningar.
+  hämtaSchemaTidrapporter: (schemaId) => anrop('GET', `/tidrapporter/schema/${schemaId}`),
   // Privatperson: godkänn eller bestrida en väntande tidrapport
   godkännRapport: (rapportId) => anrop('PATCH', `/tidrapporter/${rapportId}/status`, { status: 'godkänd' }),
   bestridaRapport: (rapportId, orsak) => anrop('PATCH', `/tidrapporter/${rapportId}/status`, { status: 'bestridd', orsak }),
