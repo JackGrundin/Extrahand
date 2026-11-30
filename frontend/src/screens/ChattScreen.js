@@ -448,12 +448,18 @@ export default function ChattScreen({ route, navigation }) {
           return [{ typ: 'pass', tid: tidVärde(p.created_at), data: p, key: `p-${p.id}` }];
         }
         return rapporter.flatMap((r, i) => {
+          const ärSenaste = i === rapporter.length - 1;
+
+          // Godkända tidrapporter som inte är den senaste döljs – de är klara och
+          // klottrar annars ned tidslinjen på scheman med många pass.
+          if (r.status === 'godkänd' && !ärSenaste) return [];
+
           const tid = tidVärde(r.created_at ?? r.datum);
           const poster = [{
             typ: 'tidrapport',
             tid,
             data: r,
-            ärSenaste: i === rapporter.length - 1,
+            ärSenaste,
             key: `t-${r.id}`,
           }];
           // Ett bestridande visas som ett eget "Bestridd"-kort direkt efter tidrapporten.
