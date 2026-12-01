@@ -303,21 +303,21 @@ function BestriddKort({ rapport }) {
 
 // Egen sektion nederst i chatten för tidrapporterna – speglar webbens
 // TidrapportSektionFöretag. Ett bestridande visas som ett eget "Bestridd"-kort direkt
-// efter sin tidrapport. Med flera rapporter (t.ex. ett schema) är sektionen HOPFÄLLD som
-// standard så att chattmeddelandena inte trycks ur sikte – då visas bara en tryckbar
-// rubrik "Tidrapporter (N)" med en pil. En ensam rapport visas alltid direkt.
+// efter sin tidrapport. Max EN tidrapport visas direkt: den som kräver den inloggades
+// åtgärd, annars den senaste. Finns det fler fäller en diskret "Visa alla"-knapp ut
+// resten. När den synliga godkänns/bestrids filtreras den bort vid nästa hämtning och
+// nästa relevanta rapport tar automatiskt dess plats.
 function TidrapportSektion({ tidrapporter, ärPrivatperson, utbetalningInstallning, onUppdaterad }) {
-  const [utfälld, setUtfälld] = useState(false);
+  const [visaAlla, setVisaAlla] = useState(false);
 
   if (!tidrapporter.length) return null;
 
-  const ensam = tidrapporter.length === 1;
-  const visaKort = ensam || utfälld;
-  // Orange prick på den hopfällda rubriken så att rapporter som väntar på den inloggades
-  // åtgärd inte göms tyst. Döljs när man fällt ut – då syns korten ändå.
-  const kräverÅtgärdPrick = !ensam && !utfälld && tidrapporter.some((t) => kräverÅtgärd(t.data, ärPrivatperson));
+  // Memon är sorterad stigande (nyast sist), så find ger den äldsta åtgärdskrävande
+  // rapporten; saknas sådan faller vi tillbaka på den senaste (sista).
+  const primär = tidrapporter.find((t) => kräverÅtgärd(t.data, ärPrivatperson)) ?? tidrapporter[tidrapporter.length - 1];
+  const övriga = tidrapporter.filter((t) => t.key !== primär.key);
 
-  const kort = tidrapporter.map((t) => (
+  const renderKort = (t) => (
     <View key={t.key}>
       <TidrapportKort
         rapport={t.data}
@@ -330,48 +330,35 @@ function TidrapportSektion({ tidrapporter, ärPrivatperson, utbetalningInstallni
         <BestriddKort rapport={t.data} />
       )}
     </View>
-  ));
-
-  // Tidrapport-ikonen till vänster i den orange pill-headern (samma ikon som i kortet).
-  const headerIkon = (
-    <Ionicons
-      name="document-text-outline"
-      size={16}
-      color="#ea580c"
-      accessible={false}
-      importantForAccessibility="no"
-    />
   );
 
   return (
     <View style={styles.tidrapportSektion}>
-      {ensam ? (
-        <View style={styles.tidrapportHeader}>
-          {headerIkon}
-          <Text style={styles.tidrapportHeaderText}>Tidrapport</Text>
-        </View>
-      ) : (
-        <TouchableOpacity
-          style={styles.tidrapportHeader}
-          onPress={() => setUtfälld((v) => !v)}
-          activeOpacity={0.7}
-          accessibilityRole="button"
-          accessibilityState={{ expanded: utfälld }}
-          accessibilityLabel={`Tidrapporter, ${tidrapporter.length} stycken`}
-        >
-          {headerIkon}
-          <Text style={styles.tidrapportHeaderText}>Tidrapporter ({tidrapporter.length})</Text>
-          {kräverÅtgärdPrick && <View style={styles.tidrapportPrick} />}
-          <Ionicons
-            name={utfälld ? 'chevron-down' : 'chevron-forward'}
-            size={16}
-            color="#9a3412"
-            accessible={false}
-            importantForAccessibility="no"
-          />
-        </TouchableOpacity>
+      {renderKort(primär)}
+
+      {övriga.length > 0 && (
+        <>
+          <TouchableOpacity
+            style={styles.visaAllaKnapp}
+            onPress={() => setVisaAlla((v) => !v)}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: visaAlla }}
+          >
+            <Text style={styles.visaAllaText}>
+              {visaAlla ? 'Visa färre' : `Visa alla tidrapporter (${tidrapporter.length})`}
+            </Text>
+            <Ionicons
+              name={visaAlla ? 'chevron-up' : 'chevron-down'}
+              size={14}
+              color="#2563eb"
+              accessible={false}
+              importantForAccessibility="no"
+            />
+          </TouchableOpacity>
+          {visaAlla && övriga.map(renderKort)}
+        </>
       )}
-      {visaKort && kort}
     </View>
   );
 }
@@ -689,10 +676,9 @@ const styles = StyleSheet.create({
   skickaKnapp: { backgroundColor: '#2563eb', borderRadius: 20, paddingHorizontal: 18, justifyContent: 'center' },
   inaktiv: { backgroundColor: '#c7d2fe' },
   skickaText: { color: '#fff', fontWeight: '600' },
-  tidrapportSektion: { marginTop: 16 },
-  tidrapportHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#fff7ed', borderWidth: 1, borderColor: '#fdba74', borderRadius: 10, paddingVertical: 8, paddingHorizontal: 12 },
-  tidrapportHeaderText: { flex: 1, fontSize: 13, fontWeight: '800', color: '#9a3412', letterSpacing: 0.5, textTransform: 'uppercase' },
-  tidrapportPrick: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#ea580c' },
+  tidrapportSektion: { marginTop: 16, paddingTop: 16, borderTopWidth: 1, borderTopColor: '#e5e7eb' },
+  visaAllaKnapp: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, paddingVertical: 10 },
+  visaAllaText: { fontSize: 13, fontWeight: '600', color: '#2563eb' },
   rapportKort: { backgroundColor: '#fff', borderRadius: 14, padding: 16, marginTop: 12, borderWidth: 1, borderColor: '#e0e7ff' },
   rapportHuvud: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 14 },
   rapportRubrik: { fontSize: 15, fontWeight: '700', color: '#1a1a1a', flex: 1 },
