@@ -34,13 +34,17 @@ export default function OmOss() {
           <h2 className="rubrik-m text-text">Grundare</h2>
           <p className="mt-3 text-[16px] leading-relaxed text-text-dämpad">
             <span className="font-semibold text-text">Jack Grundin</span> –
-            grundare. Bygger FastGig för att göra extrajobb och bemanning så
-            enkelt som det borde vara.
+            grundare. 21 år, uppvuxen i Söderhamn och studerar sportmanagement i
+            Örebro. Bygger appen och hemsidan bakom FastGig.
           </p>
           <p className="mt-4 text-[16px] leading-relaxed text-text-dämpad">
             <span className="font-semibold text-text">Fabian Stenquist</span> –
-            grundare. Bygger FastGig för att göra extrajobb och bemanning så
-            enkelt som det borde vara.
+            grundare. 21 år, uppvuxen i Söderhamn och studerar produktdesign och
+            ingenjörsteknik i Gävle. Ansvarar för sälj och marknad.
+          </p>
+          <p className="mt-4 text-[16px] leading-relaxed text-text-dämpad">
+            Två kompisar från Söderhamn som känt varandra hela livet – nu bygger
+            vi FastGig tillsammans.
           </p>
         </section>
 
