@@ -3,15 +3,14 @@
 // Tidrapportsektion för FÖRETAGETS chatt-tråd (/meddelanden/[ansokanId]). Speglar
 // appens ChattScreen: företaget ser tidrapporten, och vid bestridande både orsaken och
 // de föreslagna korrigerade tiderna, samt en knapp för att skicka en korrigerad rapport.
-// För ett enstaka pass hämtas rapporten för ansökan; för ett schema (schemaId satt) hämtas
-// ALLA passens tidrapporter samlat, eftersom de hänger på pass-jobbens ansökningar och inte
-// på annons-ansökan som chatten öppnas mot. Refetchar på realtidssignal (Supabase Broadcast).
-import { useCallback, useEffect, useState } from 'react';
+// Rapporterna kommer numera som prop från den sammanslagna konversationen (alla pass
+// mellan parterna) – komponenten hämtar inte längre själv. onKlar refetchar konversationen
+// efter en korrigering.
+import { useState } from 'react';
 import Knapp from '@/components/ui/Knapp';
 import AvslutaPassModal from '@/components/app/AvslutaPassModal';
-import { useRealtidsPing } from '@/context/RealtidsContext';
-import { api, felText } from '@/lib/api';
 import { formatDagDatum } from '@/utils/datumHelper';
+import { api } from '@/lib/api';
 
 function formatBelopp(kr) {
   if (kr == null) return '–';
@@ -124,50 +123,22 @@ function TidrapportKortFöretag({ rapport, jobbTitel, visaDatum, onKlar }) {
   );
 }
 
-export default function TidrapportSektionFöretag({ ansökanId, jobbTitel, schemaId }) {
-  const [rapporter, setRapporter] = useState([]);
-  const [laddar, setLaddar] = useState(true);
-  const [fel, setFel] = useState('');
-
-  const hämta = useCallback(async () => {
-    try {
-      if (schemaId) {
-        // Schemachatten: alla passens tidrapporter samlat.
-        const lista = await api.hämtaSchemaTidrapporter(schemaId);
-        setRapporter(Array.isArray(lista) ? lista : []);
-      } else {
-        const r = await api.hämtaTidrapport(ansökanId);
-        setRapporter(r ? [r] : []);
-      }
-      setFel('');
-    } catch (f) {
-      if (!f?.message?.includes('404')) setFel(felText(f));
-      setRapporter([]);
-    } finally {
-      setLaddar(false);
-    }
-  }, [ansökanId, schemaId]);
-
-  useEffect(() => { hämta(); }, [hämta]);
-  // Privatpersonen godkänner/bestrider → backend pingar företaget → hämta om rapporterna.
-  useRealtidsPing(() => { hämta(); });
-
-  if (laddar) {
-    return (
-      <div className="mt-3 border-t border-kant pt-3">
-        <div className="h-4 w-32 animate-pulse rounded bg-yta-dämpad" />
-      </div>
-    );
-  }
-
+export default function TidrapportSektionFöretag({ rapporter = [], jobbTitel, onKlar }) {
   if (!rapporter.length) return null;
+
+  // Sortera stigande på tid så den senaste hamnar sist (datan kan komma blandad från
+  // flera pass/ansökningar i den sammanslagna konversationen).
+  const sorterade = [...rapporter].sort(
+    (a, b) => new Date(a.created_at ?? a.datum) - new Date(b.created_at ?? b.datum),
+  );
 
   // Godkända tidrapporter som inte är den senaste döljs – de är klara och klottrar annars
   // ned ett schema med många pass. Väntande/bestridda visas alltid, och den allra senaste
-  // rapporten visas oavsett status så att nuläget alltid syns. Listan är sorterad stigande
-  // på datum, så den sista posten är den senaste.
-  const senasteId = rapporter[rapporter.length - 1]?.id;
-  const synliga = rapporter.filter((r) => r.status !== 'godkänd' || r.id === senasteId);
+  // rapporten visas oavsett status så att nuläget alltid syns.
+  const senasteId = sorterade[sorterade.length - 1]?.id;
+  const synliga = sorterade.filter((r) => r.status !== 'godkänd' || r.id === senasteId);
+
+  if (!synliga.length) return null;
 
   const flera = synliga.length > 1;
 
@@ -177,12 +148,10 @@ export default function TidrapportSektionFöretag({ ansökanId, jobbTitel, schem
         {flera ? 'Tidrapporter' : 'Tidrapport'}
       </p>
 
-      {fel && <p className="mt-2 text-[13px] text-fel">{fel}</p>}
-
       <div className="mt-2 flex flex-col divide-y divide-kant">
         {synliga.map((r) => (
           <div key={r.id} className="py-4 first:pt-0 last:pb-0">
-            <TidrapportKortFöretag rapport={r} jobbTitel={jobbTitel} visaDatum={flera} onKlar={hämta} />
+            <TidrapportKortFöretag rapport={r} jobbTitel={jobbTitel} visaDatum={flera} onKlar={onKlar} />
           </div>
         ))}
       </div>

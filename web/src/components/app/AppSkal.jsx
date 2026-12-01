@@ -69,7 +69,7 @@ export default function AppSkal({ children }) {
   // Olästa konversationer för Meddelanden-badgen. Samma härledning som privatpersonens inbox.
   const laddaOlästa = useCallback(async () => {
     try {
-      const data = await api.företagsKonversationer();
+      const data = await api.konversationer();
       const sedd = läsSedd();
       const antal = (Array.isArray(data) ? data : []).filter((k) => {
         const sm = k.senasteMeddelande;

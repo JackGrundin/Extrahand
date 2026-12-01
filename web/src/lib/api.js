@@ -226,6 +226,15 @@ export const api = {
   växlaFavoritAnsökan: (ansökningId, favorit) =>
     anrop('PATCH', `/ansokningar/${ansökningId}/favorit`, { favorit }),
   företagsKonversationer: () => anrop('GET', '/ansokningar/foretag'),
+  // Konversationer grupperade per motpart (ett kort per företag/privatperson) – samma
+  // källa som appens inkorg. Används av meddelandeinkorgen och oläst-badgen.
+  konversationer: () => anrop('GET', '/ansokningar/konversationer'),
+  // All chattinfo (meddelanden + pass/tidrapporter + aktivAnsokanId) sammanslaget mellan
+  // den inloggade och motparten – speglar appens ChattScreen.
+  hämtaKonversation: (medAnvandareId) => anrop('GET', `/ansokningar/konversation/${medAnvandareId}`),
+  // Slår upp en ansökans detaljer (bl.a. sokande_id/foretagId) – används för att hitta
+  // motparten utifrån en ansökan-id i chattvägen.
+  hämtaAnsökanDetaljer: (id) => anrop('GET', `/ansokningar/${id}/detaljer`),
 
   // Inkorg (åtgärdslista – härledd, ingen egen tabell)
   hämtaInkorg: () => anrop('GET', '/inkorg'),

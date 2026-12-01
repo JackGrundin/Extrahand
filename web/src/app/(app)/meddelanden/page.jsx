@@ -1,15 +1,15 @@
 'use client';
 
-// Meddelande-inkorg: alla konversationer företaget har med sökande. Bygger på
-// företagsKonversationer() (GET /ansokningar/foretag). Materialiserade schemapass
-// (schemaPassId != null) filtreras bort – de är inget folk sökt själva. Realtidsping
-// hämtar om listan så nya meddelanden/ansökningar dyker upp utan omladdning.
+// Meddelande-inkorg: konversationer grupperade PER MOTPART (ett kort per person), precis
+// som appen. Bygger på konversationer() (GET /ansokningar/konversationer): alla pass mellan
+// företaget och en person slås ihop till en konversation, så två pass ger inte två chattar.
+// Varje kort länkar till gruppens aktivAnsokanId; chattvyn slår upp motparten därifrån.
+// Realtidsping hämtar om listan så nya meddelanden/ansökningar dyker upp utan omladdning.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import Besked from '@/components/ui/Besked';
 import { useRealtidsPing } from '@/context/RealtidsContext';
 import { api } from '@/lib/api';
-import { ansökanStatusVisning } from '@/utils/konstanter';
 
 function tidKort(iso) {
   if (!iso) return '';
@@ -21,6 +21,16 @@ function tidKort(iso) {
     : d.toLocaleDateString('sv-SE', { day: 'numeric', month: 'short' });
 }
 
+// Statusbricka härledd ur den grupperade postens flaggor (speglar appens statusEtikett).
+// Webbdelen är företag-only, så etiketterna är företagets vy.
+function gruppStatus(k) {
+  if (k.harVäntandeFörfragan) return { etikett: 'Ny förfrågan', bg: '#eff6ff', text: '#2563eb' };
+  if (k.harTidrapportAttHantera || k.harVäntandeTidrapport) return { etikett: 'Tidrapport', bg: '#fff7ed', text: '#c2410c' };
+  if (k.harAktivtPass) return { etikett: 'Aktivt pass', bg: '#ecfdf5', text: '#059669' };
+  if (k.harAvslutat) return { etikett: 'Avslutat', bg: '#f3f4f6', text: '#6b7280' };
+  return { etikett: 'Aktiv', bg: '#f3f4f6', text: '#6b7280' };
+}
+
 export default function MeddelandeInkorg() {
   const [konversationer, setKonversationer] = useState([]);
   const [fel, setFel] = useState('');
@@ -29,7 +39,7 @@ export default function MeddelandeInkorg() {
   const hämta = useCallback(async () => {
     setFel('');
     try {
-      const data = await api.företagsKonversationer();
+      const data = await api.konversationer();
       setKonversationer(Array.isArray(data) ? data : []);
     } catch (f) {
       setFel(f?.message || 'Kunde inte hämta meddelanden');
@@ -46,10 +56,10 @@ export default function MeddelandeInkorg() {
 
   const lista = useMemo(() => {
     return (konversationer ?? [])
-      .filter((k) => !k.schemaPassId)
+      .slice()
       .sort((a, b) => {
-        const ta = a.senasteMeddelande?.created_at || a.created_at || '';
-        const tb = b.senasteMeddelande?.created_at || b.created_at || '';
+        const ta = a.senasteMeddelande?.created_at || '';
+        const tb = b.senasteMeddelande?.created_at || '';
         return tb.localeCompare(ta);
       });
   }, [konversationer]);
@@ -72,12 +82,13 @@ export default function MeddelandeInkorg() {
       ) : (
         <ul className="mt-6 space-y-2">
           {lista.map((k) => {
-            const status = ansökanStatusVisning(k, { ärFöretag: true }) ?? { etikett: k.status, bg: '#f3f4f6', text: '#6b7280' };
-            const initial = (k.sökandeNamn || '?').charAt(0).toUpperCase();
+            const status = gruppStatus(k);
+            const initial = (k.motpartNamn || '?').charAt(0).toUpperCase();
+            const jobbTitel = (k.jobbTitlar ?? []).join(' · ');
             return (
               <li key={k.id}>
                 <Link
-                  href={`/meddelanden/${k.id}`}
+                  href={`/meddelanden/${k.aktivAnsokanId}`}
                   className="flex items-center gap-3 rounded-lg border border-kant bg-yta p-4 shadow-mjuk transition-shadow hover:shadow-lyft"
                 >
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-primär text-[15px] font-bold text-white">
@@ -85,16 +96,16 @@ export default function MeddelandeInkorg() {
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
-                      <p className="truncate text-[15px] font-bold text-text">{k.sökandeNamn || 'Sökande'}</p>
+                      <p className="truncate text-[15px] font-bold text-text">{k.motpartNamn || 'Sökande'}</p>
                       <div className="flex shrink-0 items-center gap-1.5">
                         {/* Orange prick: tidrapport som väntar eller är bestridd behöver företagets åtgärd. */}
-                        {(k.rapportStatus === 'väntar' || k.rapportStatus === 'bestridd') && (
+                        {k.harTidrapportAttHantera && (
                           <span className="h-2 w-2 shrink-0 rounded-full bg-varning" aria-label="Tidrapport att hantera" />
                         )}
                         <span className="text-[12px] text-text-svag">{tidKort(k.senasteMeddelande?.created_at)}</span>
                       </div>
                     </div>
-                    <p className="truncate text-[13px] text-text-dämpad">{k.jobbTitel}</p>
+                    {jobbTitel && <p className="truncate text-[13px] text-text-dämpad">{jobbTitel}</p>}
                     <p className="truncate text-[13px] text-text-svag">
                       {k.senasteMeddelande?.innehall || 'Ingen konversation än'}
                     </p>
