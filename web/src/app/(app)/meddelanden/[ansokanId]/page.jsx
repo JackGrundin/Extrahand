@@ -12,6 +12,7 @@ import { useParams } from 'next/navigation';
 import Besked from '@/components/ui/Besked';
 import JobbförfråganKort from '@/components/chatt/JobbförfråganKort';
 import TidrapportSektionFöretag from '@/components/app/TidrapportSektionFöretag';
+import ErbjudPassModal from '@/components/app/ErbjudPassModal';
 import { useAuth } from '@/context/AuthContext';
 import { useRealtidsPing } from '@/context/RealtidsContext';
 import { api, felText } from '@/lib/api';
@@ -30,6 +31,7 @@ export default function ChattTråd() {
   const [fel, setFel] = useState('');
   const [laddar, setLaddar] = useState(true);
   const [skickar, setSkickar] = useState(false);
+  const [erbjudVisas, setErbjudVisas] = useState(false);
 
   const bottenRef = useRef(null);
 
@@ -101,6 +103,16 @@ export default function ChattTråd() {
     }
   }
 
+  // Skickar en jobbförfrågan (passerbjudande) till motparten. Modalen stängs och
+  // förfrågningarna hämtas om så att det nya kortet dyker upp i tidslinjen direkt.
+  // Fel kastas vidare så att modalen kan visa det och behålla inmatningen.
+  async function skickaFörfrågan(data) {
+    if (motpartId == null) return;
+    await api.skapaJobbförfrågan({ till_anvandare_id: motpartId, ...data });
+    setErbjudVisas(false);
+    hämtaFörfrågningar(motpartId);
+  }
+
   const minId = String(användare?.id);
 
   const rubrik = motpartNamn || 'Konversation';
@@ -132,14 +144,26 @@ export default function ChattTråd() {
         <Link href="/meddelanden" className="block text-[14px] font-semibold text-text-dämpad hover:text-text">
           ← Meddelanden
         </Link>
-        {/* Namnet är klickbart och leder till den sökandes profil. */}
-        {motpartId != null ? (
-          <Link href={`/sokande/${motpartId}`} className="mt-2 inline-block text-[20px] font-bold text-text hover:underline">
-            {rubrik}
-          </Link>
-        ) : (
-          <h1 className="mt-2 text-[20px] font-bold text-text">{rubrik}</h1>
-        )}
+        <div className="mt-2 flex items-center justify-between gap-3">
+          {/* Namnet är klickbart och leder till den sökandes profil. */}
+          {motpartId != null ? (
+            <Link href={`/sokande/${motpartId}`} className="text-[20px] font-bold text-text hover:underline">
+              {rubrik}
+            </Link>
+          ) : (
+            <h1 className="text-[20px] font-bold text-text">{rubrik}</h1>
+          )}
+          {/* Företaget kan erbjuda ett pass direkt i chatten (jobbförfrågan). */}
+          {motpartId != null && (
+            <button
+              type="button"
+              onClick={() => setErbjudVisas(true)}
+              className="shrink-0 rounded-sm bg-gradient-primär px-4 py-2 text-[14px] font-bold text-white shadow-mjuk transition-all hover:shadow-lyft"
+            >
+              Erbjud pass
+            </button>
+          )}
+        </div>
       </div>
 
       {fel && (
@@ -221,6 +245,10 @@ export default function ChattTråd() {
           Skicka
         </button>
       </form>
+
+      {erbjudVisas && (
+        <ErbjudPassModal onStäng={() => setErbjudVisas(false)} onSkicka={skickaFörfrågan} />
+      )}
     </div>
   );
 }

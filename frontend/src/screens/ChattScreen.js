@@ -313,9 +313,14 @@ function TidrapportSektion({ tidrapporter, ärPrivatperson, utbetalningInstallni
 
   if (!tidrapporter.length) return null;
 
-  // Memon är sorterad stigande (nyast sist), så find ger den äldsta åtgärdskrävande
-  // rapporten; saknas sådan faller vi tillbaka på den senaste (sista).
-  const primär = tidrapporter.find((t) => kräverÅtgärd(t.data, ärPrivatperson)) ?? tidrapporter[tidrapporter.length - 1];
+  // Memon är sorterad stigande (nyast sist). För privatpersonen surfas den ÄLDSTA
+  // åtgärdskrävande rapporten (agera i tur och ordning). För företaget surfas i stället den
+  // SENASTE – korrigeringsknappen visas bara på passets senaste rapport (ärSenaste), så efter
+  // flera bestridanden måste det synliga kortet vara det senaste, annars hamnar knappen i den
+  // kollapsade "Visa alla"-listan. Saknas åtgärdskrävande rapport: fall tillbaka på den senaste.
+  const åtgärdskrävande = tidrapporter.filter((t) => kräverÅtgärd(t.data, ärPrivatperson));
+  const primär = (ärPrivatperson ? åtgärdskrävande[0] : åtgärdskrävande[åtgärdskrävande.length - 1])
+    ?? tidrapporter[tidrapporter.length - 1];
   const övriga = tidrapporter.filter((t) => t.key !== primär.key);
 
   const renderKort = (t) => (

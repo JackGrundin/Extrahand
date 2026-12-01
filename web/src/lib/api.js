@@ -260,6 +260,9 @@ export const api = {
 
   // Jobbförfrågningar (passerbjudanden via chatten). Hämtas separat från meddelandena,
   // nycklat på motpartens user-id (inte ansökan). Bara privatpersonen kan svara.
+  // Företaget skapar en förfrågan med { till_anvandare_id, titel, datum, starttid, sluttid,
+  // timlon, ob_tillagg } – backend gör ett riktigt Jobb först när personen accepterar.
+  skapaJobbförfrågan: (kropp) => anrop('POST', '/jobbforfragan', kropp),
   hämtaJobbförfrågningar: (medAnvandareId) => anrop('GET', `/jobbforfragan/konversation/${medAnvandareId}`),
   accepteraJobbförfrågan: (id) => anrop('PATCH', `/jobbforfragan/${id}/acceptera`, {}),
   avböjJobbförfrågan: (id) => anrop('PATCH', `/jobbforfragan/${id}/avboj`, {}),
