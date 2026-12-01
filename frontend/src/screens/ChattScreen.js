@@ -332,28 +332,43 @@ function TidrapportSektion({ tidrapporter, ärPrivatperson, utbetalningInstallni
     </View>
   ));
 
+  // Tidrapport-ikonen till vänster i den orange pill-headern (samma ikon som i kortet).
+  const headerIkon = (
+    <Ionicons
+      name="document-text-outline"
+      size={16}
+      color="#ea580c"
+      accessible={false}
+      importantForAccessibility="no"
+    />
+  );
+
   return (
     <View style={styles.tidrapportSektion}>
       {ensam ? (
-        <Text style={styles.tidrapportSektionRubrik}>Tidrapport</Text>
+        <View style={styles.tidrapportHeader}>
+          {headerIkon}
+          <Text style={styles.tidrapportHeaderText}>Tidrapport</Text>
+        </View>
       ) : (
         <TouchableOpacity
-          style={styles.tidrapportHeaderRad}
+          style={styles.tidrapportHeader}
           onPress={() => setUtfälld((v) => !v)}
           activeOpacity={0.7}
           accessibilityRole="button"
           accessibilityState={{ expanded: utfälld }}
           accessibilityLabel={`Tidrapporter, ${tidrapporter.length} stycken`}
         >
+          {headerIkon}
+          <Text style={styles.tidrapportHeaderText}>Tidrapporter ({tidrapporter.length})</Text>
+          {kräverÅtgärdPrick && <View style={styles.tidrapportPrick} />}
           <Ionicons
             name={utfälld ? 'chevron-down' : 'chevron-forward'}
             size={16}
-            color="#9ca3af"
+            color="#9a3412"
             accessible={false}
             importantForAccessibility="no"
           />
-          <Text style={styles.tidrapportSektionRubrik}>Tidrapporter ({tidrapporter.length})</Text>
-          {kräverÅtgärdPrick && <View style={styles.tidrapportPrick} />}
         </TouchableOpacity>
       )}
       {visaKort && kort}
@@ -674,9 +689,9 @@ const styles = StyleSheet.create({
   skickaKnapp: { backgroundColor: '#2563eb', borderRadius: 20, paddingHorizontal: 18, justifyContent: 'center' },
   inaktiv: { backgroundColor: '#c7d2fe' },
   skickaText: { color: '#fff', fontWeight: '600' },
-  tidrapportSektion: { marginTop: 16, paddingTop: 16, borderTopWidth: 1, borderTopColor: '#e5e7eb' },
-  tidrapportSektionRubrik: { fontSize: 12, fontWeight: '700', color: '#9ca3af', letterSpacing: 1, textTransform: 'uppercase' },
-  tidrapportHeaderRad: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  tidrapportSektion: { marginTop: 16 },
+  tidrapportHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#fff7ed', borderWidth: 1, borderColor: '#fdba74', borderRadius: 10, paddingVertical: 8, paddingHorizontal: 12 },
+  tidrapportHeaderText: { flex: 1, fontSize: 13, fontWeight: '800', color: '#9a3412', letterSpacing: 0.5, textTransform: 'uppercase' },
   tidrapportPrick: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#ea580c' },
   rapportKort: { backgroundColor: '#fff', borderRadius: 14, padding: 16, marginTop: 12, borderWidth: 1, borderColor: '#e0e7ff' },
   rapportHuvud: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 14 },
