@@ -1,11 +1,11 @@
 'use client';
 
-// Privatpersonens chatt-tråd (per ansökan). Speglar webbens företags-tråd
-// (app)/meddelanden/[ansokanId]: GET /meddelanden/:ansokanId + POST, realtid via
-// useRealtidsPing (RealtidsProvider kommer från root-layouten), optimistiskt append.
-// Ligger utanför (app) med egen auth-gate. Textmeddelanden + ett tidrapportskort sist i
-// tidslinjen när en rapport finns (TidrapportSektion self-fetchar och self-gatar).
-// Jobbförfrågningar visas ännu bara i appen (saknar webbstöd).
+// Privatpersonens chatt-tråd. SAMMANSLAGEN per motpart precis som appen: URL:en bär en
+// ansökan-id, men vi slår upp företaget ur den (GET /ansokningar/:id/detaljer) och hämtar
+// sedan hela konversationen (GET /ansokningar/konversation/:medAnvandareId) – alla pass med
+// företaget i en och samma tråd. Nya meddelanden postas mot aktivAnsokanId. Realtid via
+// useRealtidsPing (RealtidsProvider i root-layouten), optimistiskt append. Ligger utanför
+// (app) med egen auth-gate. Tidrapporterna visas i en egen sektion sist.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
@@ -24,8 +24,10 @@ export default function ChattTråd() {
 
   const [meddelanden, setMeddelanden] = useState([]);
   const [förfrågningar, setFörfrågningar] = useState([]);
-  const [motpartId, setMotpartId] = useState(null); // företagets user-id (för jobbförfrågningar)
-  const [meta, setMeta] = useState(null); // { foretagNamn, jobbTitel }
+  const [pass, setPass] = useState([]);
+  const [motpartId, setMotpartId] = useState(null); // företagets user-id
+  const [motpartNamn, setMotpartNamn] = useState('');
+  const [aktivAnsokanId, setAktivAnsokanId] = useState(null);
   const [text, setText] = useState('');
   const [fel, setFel] = useState('');
   const [laddar, setLaddar] = useState(true);
@@ -42,17 +44,6 @@ export default function ChattTråd() {
     }
   }, [authLaddar, inloggad, användare, ansokanId, router]);
 
-  const hämta = useCallback(async () => {
-    try {
-      const lista = await api.hämtaMeddelanden(ansokanId);
-      setMeddelanden(Array.isArray(lista) ? lista : []);
-    } catch (f) {
-      setFel(felText(f));
-    } finally {
-      setLaddar(false);
-    }
-  }, [ansokanId]);
-
   // Jobbförfrågningar hämtas separat, nycklat på företagets user-id. Fel här är sekundärt
   // (chatten fungerar ändå) – svälj det så att textmeddelandena inte göms bakom ett fel.
   const hämtaFörfrågningar = useCallback(async (foretagId) => {
@@ -65,44 +56,53 @@ export default function ChattTråd() {
     }
   }, []);
 
+  // Slår upp företaget ur ansökan och hämtar sedan den sammanslagna konversationen.
+  const hämta = useCallback(async () => {
+    try {
+      const mp = motpartId ?? (await api.hämtaAnsökanDetaljer(ansokanId))?.foretagId ?? null;
+      if (mp == null) {
+        setFel('Kunde inte hitta konversationen');
+        return;
+      }
+      if (mp !== motpartId) setMotpartId(mp);
+
+      const k = await api.hämtaKonversation(mp);
+      setMeddelanden(Array.isArray(k?.meddelanden) ? k.meddelanden : []);
+      setPass(Array.isArray(k?.pass) ? k.pass : []);
+      setMotpartNamn(k?.motpartNamn ?? '');
+      setAktivAnsokanId(k?.aktivAnsokanId ?? null);
+      setFel('');
+      hämtaFörfrågningar(mp);
+    } catch (f) {
+      setFel(felText(f));
+    } finally {
+      setLaddar(false);
+    }
+  }, [ansokanId, motpartId, hämtaFörfrågningar]);
+
   useEffect(() => {
     if (authLaddar || !inloggad || användare?.typ === 'företag') return;
     hämta();
-    // Rubrikdata (företagsnamn + jobbtitel) och motpartens id slås upp ur egna ansökningar
-    // så de överlever direktnavigering/omladdning (samma mönster som företagstråden).
-    api
-      .minaAnsökningar()
-      .then((lista) => {
-        const a = (Array.isArray(lista) ? lista : []).find(
-          (x) => String(x.id) === String(ansokanId)
-        );
-        if (a) {
-          // schemaId satt (annons-ansökan) → TidrapportSektion hämtar hela schemats pass.
-          setMeta({ foretagNamn: a.foretagNamn, jobbTitel: a.jobbTitel, schemaId: a.schemaId ?? null });
-          setMotpartId(a.foretagId ?? null);
-          hämtaFörfrågningar(a.foretagId);
-        }
-      })
-      .catch(() => {});
-  }, [authLaddar, inloggad, användare, hämta, hämtaFörfrågningar, ansokanId]);
+    // Avsiktligt bara vid montering/route-byte + auth-klar.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authLaddar, inloggad, användare, ansokanId]);
 
   useRealtidsPing(() => {
     hämta();
-    if (motpartId != null) hämtaFörfrågningar(motpartId);
   });
 
   useEffect(() => {
     bottenRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [meddelanden, förfrågningar]);
+  }, [meddelanden, förfrågningar, pass]);
 
   async function skicka(e) {
     e.preventDefault();
     const innehall = text.trim();
-    if (!innehall) return;
+    if (!innehall || aktivAnsokanId == null) return;
     setSkickar(true);
     setFel('');
     try {
-      const nytt = await api.skicka(ansokanId, { innehall });
+      const nytt = await api.skicka(aktivAnsokanId, { innehall });
       // Optimistiskt append; dedupe på id ifall en realtidsrefetch hinner före.
       setMeddelanden((prev) => (prev.some((m) => m.id === nytt.id) ? prev : [...prev, nytt]));
       setText('');
@@ -114,7 +114,7 @@ export default function ChattTråd() {
   }
 
   const minId = String(användare?.id);
-  const rubrik = useMemo(() => meta?.foretagNamn || 'Konversation', [meta]);
+  const rubrik = motpartNamn || 'Konversation';
 
   // Slår ihop textmeddelanden (created_at) och jobbförfrågningar (skapad_datum) till en
   // tidslinje sorterad stigande, så förfrågan hamnar på rätt kronologisk plats.
@@ -130,6 +130,12 @@ export default function ChattTråd() {
     poster.sort((a, b) => a.tid - b.tid);
     return poster;
   }, [meddelanden, förfrågningar]);
+
+  // Tidrapporterna från konversationens pass (alla pass mellan parterna).
+  const rapporter = useMemo(
+    () => pass.flatMap((p) => p.tidrapporter ?? (p.tidrapport ? [p.tidrapport] : [])),
+    [pass],
+  );
 
   if (authLaddar || !inloggad || användare?.typ === 'företag') {
     return (
@@ -159,7 +165,6 @@ export default function ChattTråd() {
             ) : (
               <h1 className="mt-2 text-[20px] font-bold text-text">{rubrik}</h1>
             )}
-            {meta?.jobbTitel && <p className="text-[14px] text-text-dämpad">{meta.jobbTitel}</p>}
           </div>
 
           {fel && (
@@ -185,7 +190,7 @@ export default function ChattTråd() {
                     <JobbförfråganKort
                       key={post.key}
                       förfrågan={post.data}
-                      företagNamn={meta?.foretagNamn}
+                      företagNamn={motpartNamn}
                       ärPrivatperson
                       onHanterad={() => hämtaFörfrågningar(motpartId)}
                     />
@@ -218,9 +223,9 @@ export default function ChattTråd() {
                 );
               })
             )}
-            {/* Tidrapportskort sist i tidslinjen – self-fetchar och renderar null utan rapport.
-                För ett schema (schemaId satt) visas alla passens rapporter samlat. */}
-            <TidrapportSektion ansökanId={ansokanId} schemaId={meta?.schemaId} />
+            {/* Tidrapportskort sist i tidslinjen – rapporterna kommer från den sammanslagna
+                konversationen (alla pass mellan parterna). Renderar null utan rapport. */}
+            <TidrapportSektion rapporter={rapporter} />
             <div ref={bottenRef} />
           </div>
 
@@ -242,7 +247,7 @@ export default function ChattTråd() {
             />
             <button
               type="submit"
-              disabled={skickar || !text.trim()}
+              disabled={skickar || !text.trim() || aktivAnsokanId == null}
               className="h-[46px] shrink-0 rounded-sm bg-gradient-primär px-5 text-[15px] font-bold text-white shadow-mjuk transition-all hover:shadow-lyft disabled:opacity-40"
             >
               Skicka

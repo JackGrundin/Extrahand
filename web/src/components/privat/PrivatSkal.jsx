@@ -97,14 +97,18 @@ export default function PrivatSkal({ children }) {
     async ({ nollställOlästa = false, nollställStatus = false, nollställPass = false } = {}) => {
       if (nollställOlästa) sättSedd(Date.now());
       try {
-        const data = await api.minaAnsökningar();
+        // minaAnsökningar (per ansökan) för status-/pass-prickar; konversationer (grupperat
+        // per motpart) för oläst-badgen så den räknas likadant som /chatt-inkorgen.
+        const [data, grupper] = await Promise.all([
+          api.minaAnsökningar(),
+          api.konversationer().catch(() => []),
+        ]);
         const lista = Array.isArray(data) ? data : [];
 
-        // Olästa meddelanden (samma filter som /chatt-inboxen).
+        // Olästa meddelanden per motpart (samma härledning som /chatt-inkorgen).
         const sedd = läsSedd();
-        const olästaAntal = lista.filter((a) => {
-          if (a.schemaPassId != null) return false;
-          const sm = a.senasteMeddelande;
+        const olästaAntal = (Array.isArray(grupper) ? grupper : []).filter((k) => {
+          const sm = k.senasteMeddelande;
           if (!sm?.created_at) return false;
           if (String(sm.avsandare_id) === minId) return false; // mitt eget sista meddelande
           return new Date(sm.created_at).getTime() > sedd;

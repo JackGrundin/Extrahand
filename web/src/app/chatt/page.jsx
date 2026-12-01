@@ -1,9 +1,9 @@
 'use client';
 
-// Privatpersonens Meddelanden: två flikar – Konversationer (en konversation per ansökan,
-// via api.minaAnsökningar) och Förfrågningar (inkomna inbjudningar via länk/mejl +
-// jobbförfrågningar). Ligger UTANFÖR (app)-gruppen med egen auth-gate; realtid kommer från
-// RealtidsProvider i root-layouten.
+// Privatpersonens Meddelanden: två flikar – Konversationer (grupperade PER MOTPART via
+// api.konversationer, precis som appen – alla pass med samma företag slås ihop till en chatt)
+// och Förfrågningar (inkomna inbjudningar via länk/mejl + jobbförfrågningar). Ligger UTANFÖR
+// (app)-gruppen med egen auth-gate; realtid kommer från RealtidsProvider i root-layouten.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -13,7 +13,15 @@ import JobbförfråganKort from '@/components/chatt/JobbförfråganKort';
 import { useAuth } from '@/context/AuthContext';
 import { useRealtidsPing } from '@/context/RealtidsContext';
 import { api, felText } from '@/lib/api';
-import { ansökanStatusVisning } from '@/utils/konstanter';
+
+// Statusbricka härledd ur den grupperade postens flaggor (speglar appens statusEtikett).
+function gruppStatus(k) {
+  if (k.harVäntandeFörfragan) return { etikett: 'Ny förfrågan', bg: '#eff6ff', text: '#2563eb' };
+  if (k.harTidrapportAttHantera || k.harVäntandeTidrapport) return { etikett: 'Tidrapport', bg: '#fff7ed', text: '#c2410c' };
+  if (k.harAktivtPass) return { etikett: 'Aktivt pass', bg: '#ecfdf5', text: '#059669' };
+  if (k.harAvslutat) return { etikett: 'Avslutat', bg: '#f3f4f6', text: '#6b7280' };
+  return { etikett: 'Aktiv', bg: '#f3f4f6', text: '#6b7280' };
+}
 
 // Samma dag → klockslag, annars datum. Speglar företagsinkorgens tidKort.
 function tidKort(iso) {
@@ -160,7 +168,7 @@ export default function ChattInkorg() {
   const { laddar: authLaddar, inloggad, användare } = useAuth();
 
   const [flik, setFlik] = useState('konversationer');
-  const [ansökningar, setAnsökningar] = useState([]);
+  const [konversationer, setKonversationer] = useState([]);
   const [inbjudningar, setInbjudningar] = useState([]);
   const [jobbförfrågningar, setJobbförfrågningar] = useState([]);
   const [laddar, setLaddar] = useState(true);
@@ -179,12 +187,12 @@ export default function ChattInkorg() {
 
   const hämta = useCallback(async () => {
     try {
-      const [ans, inbj, jobbf] = await Promise.all([
-        api.minaAnsökningar().catch(() => []),
+      const [konv, inbj, jobbf] = await Promise.all([
+        api.konversationer().catch(() => []),
         api.hämtaMinaInbjudningar().catch(() => []),
         api.minaJobbförfrågningar().catch(() => []),
       ]);
-      setAnsökningar(Array.isArray(ans) ? ans : []);
+      setKonversationer(Array.isArray(konv) ? konv : []);
       setInbjudningar(Array.isArray(inbj) ? inbj : []);
       setJobbförfrågningar(Array.isArray(jobbf) ? jobbf : []);
     } catch (f) {
@@ -202,14 +210,14 @@ export default function ChattInkorg() {
 
   const lista = useMemo(
     () =>
-      (ansökningar ?? [])
-        .filter((a) => a.schemaPassId == null)
+      (konversationer ?? [])
+        .slice()
         .sort((a, b) => {
-          const ta = a.senasteMeddelande?.created_at || a.created_at || '';
-          const tb = b.senasteMeddelande?.created_at || b.created_at || '';
+          const ta = a.senasteMeddelande?.created_at || '';
+          const tb = b.senasteMeddelande?.created_at || '';
           return tb.localeCompare(ta);
         }),
-    [ansökningar]
+    [konversationer]
   );
 
   // Förfrågningar: inbjudningar + jobbförfrågningar, sorterade nyast först.
@@ -309,12 +317,13 @@ export default function ChattInkorg() {
           ) : (
             <ul className="mt-6 space-y-2">
               {lista.map((k) => {
-                const status = ansökanStatusVisning(k) ?? { etikett: k.status, bg: '#f3f4f6', text: '#6b7280' };
-                const initial = (k.foretagNamn || '?').charAt(0).toUpperCase();
+                const status = gruppStatus(k);
+                const initial = (k.motpartNamn || '?').charAt(0).toUpperCase();
+                const jobbTitel = (k.jobbTitlar ?? []).join(' · ');
                 return (
                   <li key={k.id}>
                     <Link
-                      href={`/chatt/${k.id}`}
+                      href={`/chatt/${k.aktivAnsokanId}`}
                       className="flex items-center gap-3 rounded-lg border border-kant bg-yta p-4 shadow-mjuk transition-shadow hover:shadow-lyft"
                     >
                       <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-primär text-[15px] font-bold text-white">
@@ -322,16 +331,16 @@ export default function ChattInkorg() {
                       </span>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2">
-                          <p className="truncate text-[15px] font-bold text-text">{k.foretagNamn || 'Företag'}</p>
+                          <p className="truncate text-[15px] font-bold text-text">{k.motpartNamn || 'Företag'}</p>
                           <div className="flex shrink-0 items-center gap-1.5">
                             {/* Orange prick: en tidrapport som väntar behöver privatpersonens åtgärd. */}
-                            {k.rapportStatus === 'väntar' && (
+                            {k.harTidrapportAttHantera && (
                               <span className="h-2 w-2 shrink-0 rounded-full bg-varning" aria-label="Tidrapport att granska" />
                             )}
                             <span className="text-[12px] text-text-svag">{tidKort(k.senasteMeddelande?.created_at)}</span>
                           </div>
                         </div>
-                        <p className="truncate text-[13px] text-text-dämpad">{k.jobbTitel}</p>
+                        {jobbTitel && <p className="truncate text-[13px] text-text-dämpad">{jobbTitel}</p>}
                         <p className="truncate text-[13px] text-text-svag">
                           {k.senasteMeddelande?.innehall || 'Ingen konversation än'}
                         </p>

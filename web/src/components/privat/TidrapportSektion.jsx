@@ -203,37 +203,43 @@ function TidrapportKort({ rapport: initial, visaDatum }) {
   );
 }
 
-export default function TidrapportSektion({ ansökanId, schemaId }) {
-  const [rapporter, setRapporter] = useState([]);
-  const [laddar, setLaddar] = useState(true);
+// rapporter kan skickas in direkt (från en redan hämtad konversation, t.ex. /chatt-tråden);
+// utan den self-fetchar komponenten via ansökanId/schemaId (t.ex. /mina-pass).
+export default function TidrapportSektion({ ansökanId, schemaId, rapporter: rapporterProp }) {
+  const egenHämtning = rapporterProp === undefined;
+  const [hämtade, setHämtade] = useState([]);
+  const [laddar, setLaddar] = useState(egenHämtning);
   const [fel, setFel] = useState('');
 
   const hämta = useCallback(async () => {
+    if (!egenHämtning) return;
     setLaddar(true);
     setFel('');
     try {
       if (schemaId) {
         // Schemachatten: alla passens tidrapporter samlat.
         const lista = await api.hämtaSchemaTidrapporter(schemaId);
-        setRapporter(Array.isArray(lista) ? lista : []);
+        setHämtade(Array.isArray(lista) ? lista : []);
       } else {
         const r = await api.hämtaTidrapport(ansökanId);
-        setRapporter(r ? [r] : []);
+        setHämtade(r ? [r] : []);
       }
     } catch (f) {
       // 404 = ingen rapport ännu, det är OK
       if (!f?.message?.includes('404')) setFel(felText(f));
-      setRapporter([]);
+      setHämtade([]);
     } finally {
       setLaddar(false);
     }
-  }, [ansökanId, schemaId]);
+  }, [ansökanId, schemaId, egenHämtning]);
 
   useEffect(() => {
-    hämta();
-  }, [hämta]);
+    if (egenHämtning) hämta();
+  }, [hämta, egenHämtning]);
 
-  if (laddar) {
+  const rapporter = egenHämtning ? hämtade : rapporterProp;
+
+  if (egenHämtning && laddar) {
     return (
       <div className="mt-3 border-t border-kant pt-3">
         <div className="h-4 w-32 animate-pulse rounded bg-yta-dämpad" />
