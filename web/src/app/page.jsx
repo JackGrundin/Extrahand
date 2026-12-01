@@ -3,6 +3,15 @@ import Sidfot from '@/components/Sidfot';
 import Knapp from '@/components/ui/Knapp';
 import TelefonMockup from '@/components/TelefonMockup';
 
+// Sidspecifik metadata för startsidan – mer sökordsrik än root-metadatan i layout.jsx,
+// som bara är fallback för övriga sidor. canonical pekar ut '/' som kanonisk URL.
+export const metadata = {
+  title: 'FastGig – Säsongsjobb, extrapass & enkel bemanning utan pappersstrul',
+  description:
+    'Hitta extrajobb och säsongsjobb eller bemanna ditt företag enkelt. Signera anställningsavtal en gång, få lön direkt eller den 25:e. Företag betalar först efter utfört jobb.',
+  alternates: { canonical: '/' },
+};
+
 // Prissiffror speglar frontend/src/utils/konstanter.js (PRO_PRIS_KR 299, påslag 0.20/0.40).
 const PRO_PRIS = 299;
 
@@ -140,8 +149,46 @@ function PunktRad({ children }) {
 }
 
 export default function Marknadsforing() {
+  // JSON-LD: ett Organization-block (företagsinfo för Google) + ett FAQPage-block som
+  // byggs ur samma FAQ-array som renderas längst ner – så att den strukturerade datan och
+  // den synliga texten aldrig kan glida isär. Låter Google visa frågorna som rich results.
+  const organizationJsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'Organization',
+    name: 'FastGig',
+    url: 'https://fastgig.se',
+    logo: 'https://fastgig.se/logotyp.png',
+    description:
+      'Plattform för säsongsjobb, extrapass och enkel bemanning utan pappersstrul.',
+    contactPoint: {
+      '@type': 'ContactPoint',
+      email: 'info@fastgig.se',
+      contactType: 'customer support',
+      availableLanguage: 'Swedish',
+    },
+  };
+
+  const faqJsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: FAQ.map((f) => ({
+      '@type': 'Question',
+      name: f.fraga,
+      acceptedAnswer: { '@type': 'Answer', text: f.svar },
+    })),
+  };
+
   return (
     <>
+      {/* Server-renderat JSON-LD – ingen klient-JS, sidan förblir server-komponent.
+          Båda scheman levereras som ett JSON-array i samma ld+json-tagg. */}
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify([organizationJsonLd, faqJsonLd]),
+        }}
+      />
+
       <Toppnav />
 
       <main>
