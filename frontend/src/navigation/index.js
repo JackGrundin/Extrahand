@@ -17,6 +17,7 @@ import { api } from '../api/klient';
 import LoggaInScreen from '../screens/LoggaInScreen';
 import RegistreraScreen from '../screens/RegistreraScreen';
 import JobbScreen from '../screens/JobbScreen';
+import ÖversiktScreen from '../screens/ÖversiktScreen';
 import JobbDetaljScreen from '../screens/JobbDetaljScreen';
 import ProfilScreen from '../screens/ProfilScreen';
 import MinaAnsokningarScreen from '../screens/MinaAnsokningarScreen';
@@ -210,6 +211,26 @@ function ProfilNavigator() {
   );
 }
 
+function ÖversiktNavigator() {
+  return (
+    <Stack.Navigator
+      screenOptions={({ navigation }) => ({
+        ...headerTema,
+        headerRight: () => <ChatKnapp navigation={navigation} />,
+      })}
+    >
+      <Stack.Screen name="Översikt" component={ÖversiktScreen} options={{ title: 'Översikt' }} />
+      {/* Kommande pass öppnar jobbets ansökningar; senaste ansökningar öppnar chatten. Båda
+          (och chattens vidare vägar) måste finnas i stacken för att navigeringen ska stanna
+          kvar i Översikt-fliken. */}
+      <Stack.Screen name="JobbAnsokningar" component={JobbAnsokningarScreen} options={({ route }) => ({ title: route.params?.titel ?? 'Ansökningar' })} />
+      <Stack.Screen name="SökanadeProfil" component={SökandeProfilScreen} options={{ title: 'Sökandes profil' }} />
+      <Stack.Screen name="Chatt" component={ChattScreen} options={{ title: 'Chatt' }} />
+      <Stack.Screen name="Betygsatt" component={BetygsattScreen} options={{ title: 'Betygsätt' }} />
+    </Stack.Navigator>
+  );
+}
+
 function MinaJobbNavigator() {
   return (
     <Stack.Navigator
@@ -356,6 +377,7 @@ function HuvudNavigator() {
         tabBarLabelStyle: { fontSize: 11, fontWeight: '600' },
         tabBarIcon: ({ color, size, focused }) => {
           const ikoner = {
+            ÖversiktTab:    focused ? 'grid'            : 'grid-outline',
             JobbTab:        focused ? 'briefcase'       : 'briefcase-outline',
             AnsökningarTab: focused ? 'document-text'  : 'document-text-outline',
             MinaPassTab:    focused ? 'time'            : 'time-outline',
@@ -396,6 +418,20 @@ function HuvudNavigator() {
             tabBarLabel: 'Inkorg',
             // Antal åtgärder att hantera – nollas av sig själv när listan tömts.
             tabBarBadge: antalInkorg > 0 ? (antalInkorg > 9 ? '9+' : antalInkorg) : undefined,
+            tabBarBadgeStyle: { backgroundColor: FÄRG.varning },
+          }}
+        />
+      )}
+      {ärFöretag && (
+        <Tab.Screen
+          name="ÖversiktTab"
+          component={ÖversiktNavigator}
+          options={{
+            tabBarLabel: 'Översikt',
+            // Samma badge som Mina annonser: pass att avsluta + nya ansökningar.
+            tabBarBadge: (antalAttAvsluta + antalNyaAnsökningar) > 0
+              ? ((antalAttAvsluta + antalNyaAnsökningar) > 9 ? '9+' : (antalAttAvsluta + antalNyaAnsökningar))
+              : undefined,
             tabBarBadgeStyle: { backgroundColor: FÄRG.varning },
           }}
         />
