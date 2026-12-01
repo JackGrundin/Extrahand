@@ -133,10 +133,18 @@ export default function TidrapportSektionFöretag({ rapporter = [], jobbTitel, o
   );
 
   // Godkända tidrapporter som inte är den senaste döljs – de är klara och klottrar annars
-  // ned ett schema med många pass. Väntande/bestridda visas alltid, och den allra senaste
-  // rapporten visas oavsett status så att nuläget alltid syns.
+  // ned ett schema med många pass. Den allra senaste rapporten visas oavsett status så att
+  // nuläget alltid syns.
   const senasteId = sorterade[sorterade.length - 1]?.id;
-  const synliga = sorterade.filter((r) => r.status !== 'godkänd' || r.id === senasteId);
+  // Senaste rapporten per ansökan – ett bestridande som fått en nyare rapport i samma ansökan
+  // är redan åtgärdat (korrigerat) och ska inte ligga kvar som ett öppet ärende (annars en
+  // knapp som ger 409 vid klick). Speglar appens ChattScreen.
+  const senasteIAnsökan = {};
+  for (const r of sorterade) senasteIAnsökan[r.ansokan_id] = r.id; // stigande sorterade → sista vinner
+  const synliga = sorterade.filter(
+    (r) => (r.status !== 'godkänd' || r.id === senasteId)
+      && !(r.status === 'bestridd' && r.id !== senasteIAnsökan[r.ansokan_id]),
+  );
 
   if (!synliga.length) return null;
 

@@ -535,8 +535,11 @@ export default function ChattScreen({ route, navigation }) {
 
         // Godkända tidrapporter som inte är den senaste i hela konversationen döljs –
         // de är klara och klottrar annars ned sektionen på scheman med många pass.
-        // Väntande/bestridda visas alltid.
         if (r.status === 'godkänd' && r.id !== senasteRapportId) return [];
+
+        // Ett bestridande som fått en nyare rapport i samma ansökan (ärSenaste=false) är redan
+        // åtgärdat (korrigerat) – dölj det så det inte ligger kvar som ett öppet bestridande utan knapp.
+        if (r.status === 'bestridd' && !ärSenaste) return [];
 
         return [{ tid: tidVärde(r.created_at ?? r.datum), data: r, ärSenaste, key: `t-${r.id}` }];
       });
