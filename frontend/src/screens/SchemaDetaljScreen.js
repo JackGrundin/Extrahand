@@ -7,7 +7,7 @@ import { useAuth } from '../context/AuthContext';
 import { useRealtidsPing } from '../context/RealtidsContext';
 import { useAttAvsluta } from '../context/AttAvslutaContext';
 import { api, felText } from '../api/klient';
-import { parsaObTillagg, beräknaObBelopp, formatDagDatum, veckodagsNamnLång, sökStängd } from '../utils/datumHelper';
+import { parsaObTillagg, beräknaObBelopp, formatDagDatum, veckodagsNamnLång, sökStängd, datumTillIso } from '../utils/datumHelper';
 import { beräknaFakturapris, ansökanStatusVisning, KROCK_ANSOKAN_TEXT, UTBETALNING_SCHEMA } from '../utils/konstanter';
 import { normaliseraKrav, saknadeKrav } from '../utils/behorighet';
 import BehörighetsKrav from '../components/BehörighetsKrav';
@@ -278,6 +278,9 @@ export default function SchemaDetaljScreen({ route, navigation }) {
   // Ansökan stänger när sista ansökningsdagen passerat. Backend är sista försvaret (se
   // routes/ansokningar.js), det här är spegeln som inaktiverar knappen i appen.
   const ansökningarStängda = sökStängd(schema.sista_ansokningsdag);
+  // Schemat har startat när startdatum nått (eller passerat) dagens datum.
+  // Används för att dölja ansökningslistan – rekryteringen är över när passen börjat.
+  const schemaHarStartat = !!schema.startdatum && schema.startdatum <= datumTillIso(new Date());
 
   return (
     <>
@@ -428,6 +431,10 @@ export default function SchemaDetaljScreen({ route, navigation }) {
               </>
             )}
 
+            {/* Rekryteringen är över när schemat startat – dölj hela sökandelistan.
+                Godkänd person ovanför berörs inte. */}
+            {!schemaHarStartat && (
+              <>
             <View style={styles.sökandeRubrikRad}>
               <Text style={styles.sektionsRubrik}>
                 {godkändAnsökan ? 'Övriga sökande' : 'Sökande'}
@@ -491,6 +498,8 @@ export default function SchemaDetaljScreen({ route, navigation }) {
                   </View>
                 );
               })
+            )}
+              </>
             )}
           </>
         )}
