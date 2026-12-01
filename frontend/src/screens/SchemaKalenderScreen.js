@@ -5,6 +5,7 @@ import { api } from '../api/klient';
 import { useRealtidsPing } from '../context/RealtidsContext';
 import { useLoggaRefresh } from '../components/LoggaRefresh';
 import MånadsKalender from '../components/MånadsKalender';
+import VeckoRutnät, { måndagIVeckan } from '../components/VeckoRutnät';
 import { datumTillIso, formatDagDatum, veckodagsNamn } from '../utils/datumHelper';
 import { rollFärg } from '../utils/konstanter';
 
@@ -69,6 +70,8 @@ export default function SchemaKalenderScreen({ navigation }) {
   const [år, setÅr] = useState(idag.getFullYear());
   const [månad, setMånad] = useState(idag.getMonth());
   const [valtDatum, setValtDatum] = useState(datumTillIso(idag));
+  const [läge, setLäge] = useState('kalender'); // 'kalender' | 'vecka'
+  const [valdVecka, setValdVecka] = useState(() => måndagIVeckan(idag));
   const [pass, setPass] = useState([]);
   const [laddar, setLaddar] = useState(true);
 
@@ -135,6 +138,23 @@ export default function SchemaKalenderScreen({ navigation }) {
     setValtDatum(datumTillIso(ärDennaMånad ? nu : ny));
   }
 
+  // Byter vecka i veckorutnätet. Ligger den nya veckans måndag i en annan månad än den visade
+  // uppdateras år/månad också, så hämta() refetchar och veckan alltid ryms i det hämtade
+  // tremånadersfönstret (prev → next). Utan det blir cellerna tomma så fort veckan lämnar det.
+  function bytVecka(nyMåndag) {
+    setValdVecka(nyMåndag);
+    if (nyMåndag.getFullYear() !== år || nyMåndag.getMonth() !== månad) {
+      setÅr(nyMåndag.getFullYear());
+      setMånad(nyMåndag.getMonth());
+    }
+  }
+
+  // Växlar vy. Vid byte till veckoläget utgår vi från den dag som är vald i månadsvyn.
+  function växlaLäge(nyttLäge) {
+    if (nyttLäge === 'vecka') setValdVecka(måndagIVeckan(new Date(valtDatum + 'T12:00:00')));
+    setLäge(nyttLäge);
+  }
+
   const rollerIVisadMånad = useMemo(() => rollerIMånaden(pass, år, månad), [pass, år, månad]);
   const dagensPass = passPerDatum[valtDatum] ?? [];
   const { bemannade, väntande } = useMemo(
@@ -154,6 +174,32 @@ export default function SchemaKalenderScreen({ navigation }) {
       scrollEventThrottle={refresh.scrollEventThrottle}
       onLayout={refresh.onListLayout}
     >
+      {/* Vy-växling: månadskalender eller veckorutnät (speglar webbens /kalender-toggle). */}
+      <View style={styles.lägeRad}>
+        {[['kalender', 'Kalender'], ['vecka', 'Vecka']].map(([värde, etikett]) => (
+          <TouchableOpacity
+            key={värde}
+            style={[styles.lägeKnapp, läge === värde && styles.lägeKnappAktiv]}
+            onPress={() => växlaLäge(värde)}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityState={{ selected: läge === värde }}
+          >
+            <Text style={[styles.lägeText, läge === värde && styles.lägeTextAktiv]}>{etikett}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+
+      {läge === 'vecka' ? (
+        <VeckoRutnät
+          pass={pass}
+          valdVecka={valdVecka}
+          onBytVecka={bytVecka}
+          onTryckPass={öppnaPerson}
+          idagIso={datumTillIso(idag)}
+        />
+      ) : (
+      <>
       <MånadsKalender
         år={år}
         månad={månad}
@@ -240,6 +286,8 @@ export default function SchemaKalenderScreen({ navigation }) {
           ))
         )}
       </View>
+      </>
+      )}
 
       <View style={{ height: 32 }} />
     </ScrollView>
@@ -249,6 +297,12 @@ export default function SchemaKalenderScreen({ navigation }) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#f8fafc' },
+
+  lägeRad: { flexDirection: 'row', alignSelf: 'center', margin: 12, padding: 3, backgroundColor: '#fff', borderRadius: 999, borderWidth: 1, borderColor: '#e5e7eb' },
+  lägeKnapp: { paddingHorizontal: 18, paddingVertical: 7, borderRadius: 999 },
+  lägeKnappAktiv: { backgroundColor: '#2563eb' },
+  lägeText: { fontSize: 13, fontWeight: '700', color: '#6b7280' },
+  lägeTextAktiv: { color: '#fff' },
 
   sammanfattning: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#fff', paddingHorizontal: 16, paddingVertical: 12, borderTopWidth: 1, borderTopColor: '#f0f0f0' },
   sammanfattningText: { fontSize: 13, color: '#6b7280', flex: 1 },
