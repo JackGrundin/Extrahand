@@ -3,6 +3,7 @@ const ws = require('ws');
 const { hämtaVäntandeFörAnvändare } = require('./jobbforfragan');
 const { normaliseraKrav, saknadeKrav } = require('../utils/behorighet');
 const { beräknaLönedatum } = require('../utils/lonedatum');
+const { hämtaDokumentFörAnvändare } = require('./dokument');
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -178,6 +179,15 @@ async function hämtaAnsökningarFörJobb(jobb_id) {
   const { data: sökande } = await supabase.from('användare').select('id, Namn, avtal_godkant').in('id', sokandeIds);
   const sökandeMap = Object.fromEntries((sökande || []).map(s => [s.id, s]));
 
+  // Sökandens uppladdade dokument visas direkt i ansökningslistan så företaget kan
+  // öppna intyg/CV innan de godkänner. Hämtas parallellt per unikt sökande-id.
+  const dokumentPerSökande = {};
+  await Promise.all(
+    sokandeIds.map(async (id) => {
+      dokumentPerSökande[id] = await hämtaDokumentFörAnvändare(id);
+    })
+  );
+
   // saknadeKrav driver företagets "Kräver ny bekräftelse". Härlett, inte lagrat: brickan
   // ska försvinna av sig själv när personen bekräftar, utan något statusfält att hålla
   // i synk.
@@ -187,6 +197,7 @@ async function hämtaAnsökningarFörJobb(jobb_id) {
   return ansökningar.map(a => ({
     ...a,
     sökandeNamn: sökandeMap[a.sokande_id]?.Namn ?? null,
+    sökandeDokument: dokumentPerSökande[a.sokande_id] ?? [],
     avtalGodkant: sökandeMap[a.sokande_id]?.avtal_godkant ?? null,
     saknadeKrav: saknadeKrav(jobb?.behorighets_krav, a.intygade_krav),
   }));

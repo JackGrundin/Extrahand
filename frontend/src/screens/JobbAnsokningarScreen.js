@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { View, Text, FlatList, TouchableOpacity, StyleSheet, ActivityIndicator, Alert } from 'react-native';
+import { View, Text, FlatList, TouchableOpacity, StyleSheet, ActivityIndicator, Alert, Linking } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { api, felText } from '../api/klient';
@@ -328,6 +328,21 @@ export default function JobbAnsokningarScreen({ route, navigation }) {
             <TouchableOpacity onPress={() => navigation.navigate('SökanadeProfil', { sokandeId: item.sokande_id, ansokningId: item.id })} style={styles.profilLänkRad}>
               <Text style={styles.chattLänk}>Visa profil →</Text>
             </TouchableOpacity>
+            {item.sökandeDokument?.length > 0 && (
+              <View style={{ marginTop: 8, gap: 4 }}>
+                <Text style={{ fontSize: 12, fontWeight: '700', color: '#6b7280' }}>Dokument</Text>
+                {item.sökandeDokument.map(dok => (
+                  <TouchableOpacity
+                    key={dok.id}
+                    onPress={() => Linking.openURL(dok.url)}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 4 }}
+                  >
+                    <Ionicons name="document-outline" size={15} color="#2563eb" />
+                    <Text style={{ fontSize: 13, color: '#2563eb', textDecorationLine: 'underline' }}>{dok.namn}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
             <StatusKnappar item={item} onUppdaterad={hämta} onGodkänd={(id) => setAnsökningar(prev => prev.map(a => (a.id === id ? { ...a, status: 'godkänd' } : a)))} onAvsluta={öppnaAvsluta} onAvvisad={(id) => setAnsökningar(prev => prev.filter(a => a.id !== id))} navigation={navigation} tidigare={tidigare} startat={harStartat(jobb?.arbetstider)} />
           </TouchableOpacity>
         )}

@@ -477,6 +477,21 @@ export default function SchemaDetaljScreen({ route, navigation }) {
                         <Text style={styles.profilLänk}>Visa profil →</Text>
                       </View>
                     </TouchableOpacity>
+                    {a.sökandeDokument?.length > 0 && (
+                      <View style={{ marginTop: 8, gap: 4 }}>
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: '#6b7280' }}>Dokument</Text>
+                        {a.sökandeDokument.map(dok => (
+                          <TouchableOpacity
+                            key={dok.id}
+                            onPress={() => Linking.openURL(dok.url)}
+                            style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 4 }}
+                          >
+                            <Ionicons name="document-outline" size={15} color="#2563eb" />
+                            <Text style={{ fontSize: 13, color: '#2563eb', textDecorationLine: 'underline' }}>{dok.namn}</Text>
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+                    )}
                     <TouchableOpacity
                       style={styles.chattKnapp}
                       onPress={() => navigation.navigate('Chatt', { ansokningId: a.id })}
