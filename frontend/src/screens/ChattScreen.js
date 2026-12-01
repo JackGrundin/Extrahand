@@ -17,6 +17,20 @@ import { useLoggaRefresh } from '../components/LoggaRefresh';
 import TomtTillstånd from '../components/TomtTillstånd';
 import { haptik } from '../utils/haptik';
 
+// Tolkar en tidsträng till millisekunder; 0 vid trasigt/ogiltigt värde.
+function tidVärde(v) {
+  const t = new Date(v).getTime();
+  return Number.isNaN(t) ? 0 : t;
+}
+
+// Kräver tidrapporten den inloggades åtgärd? Speglar knapplogiken i TidrapportKort:
+// privatpersonen godkänner/bestrider en väntande rapport, företaget kan skicka en
+// korrigerad vid bestridande eller justera en auto-skapad rapport som fortfarande väntar.
+function kräverÅtgärd(rapport, ärPrivatperson) {
+  if (ärPrivatperson) return rapport.status === 'väntar';
+  return rapport.status === 'bestridd' || (rapport.auto_skapad && rapport.status === 'väntar');
+}
+
 function TidrapportKort({ rapport, ärPrivatperson, utbetalningInstallning, ärSenaste, onUppdaterad }) {
   const [sparar, setSparar] = useState(false);
   const [bestridVisas, setBestridVisas] = useState(false);
@@ -287,6 +301,66 @@ function BestriddKort({ rapport }) {
   );
 }
 
+// Egen sektion nederst i chatten för tidrapporterna – speglar webbens
+// TidrapportSektionFöretag. Ett bestridande visas som ett eget "Bestridd"-kort direkt
+// efter sin tidrapport. Med flera rapporter (t.ex. ett schema) är sektionen HOPFÄLLD som
+// standard så att chattmeddelandena inte trycks ur sikte – då visas bara en tryckbar
+// rubrik "Tidrapporter (N)" med en pil. En ensam rapport visas alltid direkt.
+function TidrapportSektion({ tidrapporter, ärPrivatperson, utbetalningInstallning, onUppdaterad }) {
+  const [utfälld, setUtfälld] = useState(false);
+
+  if (!tidrapporter.length) return null;
+
+  const ensam = tidrapporter.length === 1;
+  const visaKort = ensam || utfälld;
+  // Orange prick på den hopfällda rubriken så att rapporter som väntar på den inloggades
+  // åtgärd inte göms tyst. Döljs när man fällt ut – då syns korten ändå.
+  const kräverÅtgärdPrick = !ensam && !utfälld && tidrapporter.some((t) => kräverÅtgärd(t.data, ärPrivatperson));
+
+  const kort = tidrapporter.map((t) => (
+    <View key={t.key}>
+      <TidrapportKort
+        rapport={t.data}
+        ärPrivatperson={ärPrivatperson}
+        utbetalningInstallning={utbetalningInstallning}
+        ärSenaste={t.ärSenaste}
+        onUppdaterad={onUppdaterad}
+      />
+      {t.data.status === 'bestridd' && t.data.bestridande_orsak && (
+        <BestriddKort rapport={t.data} />
+      )}
+    </View>
+  ));
+
+  return (
+    <View style={styles.tidrapportSektion}>
+      {ensam ? (
+        <Text style={styles.tidrapportSektionRubrik}>Tidrapport</Text>
+      ) : (
+        <TouchableOpacity
+          style={styles.tidrapportHeaderRad}
+          onPress={() => setUtfälld((v) => !v)}
+          activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: utfälld }}
+          accessibilityLabel={`Tidrapporter, ${tidrapporter.length} stycken`}
+        >
+          <Ionicons
+            name={utfälld ? 'chevron-down' : 'chevron-forward'}
+            size={16}
+            color="#9ca3af"
+            accessible={false}
+            importantForAccessibility="no"
+          />
+          <Text style={styles.tidrapportSektionRubrik}>Tidrapporter ({tidrapporter.length})</Text>
+          {kräverÅtgärdPrick && <View style={styles.tidrapportPrick} />}
+        </TouchableOpacity>
+      )}
+      {visaKort && kort}
+    </View>
+  );
+}
+
 export default function ChattScreen({ route, navigation }) {
   const { användare } = useAuth();
   const { markeraLäst } = useNotifikationer();
@@ -304,24 +378,6 @@ export default function ChattScreen({ route, navigation }) {
   const [laddar, setLaddar] = useState(true);
   const [skickar, setSkickar] = useState(false);
   const listRef = useRef(null);
-
-  // Knapp för betygsättning i headern (riktar mot aktiv ansökan)
-  useEffect(() => {
-    navigation.setOptions({
-      headerRight: () => (
-        aktivAnsokanId ? (
-          <TouchableOpacity
-            onPress={() => navigation.navigate('Betygsatt', { ansokningId: aktivAnsokanId })}
-            style={{ marginRight: 16 }}
-            accessibilityRole="button"
-            accessibilityLabel="Betygsätt"
-          >
-            <Ionicons name="star-outline" size={22} color="#f59e0b" accessible={false} importantForAccessibility="no" />
-          </TouchableOpacity>
-        ) : null
-      ),
-    });
-  }, [navigation, aktivAnsokanId]);
 
   // Tar reda på motpartens id – antingen direkt från params eller via en ansökan
   async function bestämMotpart() {
@@ -424,13 +480,33 @@ export default function ChattScreen({ route, navigation }) {
     }
   }
 
-  // Slår ihop meddelanden, jobbförfrågningar och pass/tidrapporter till en
+  // Slår ihop meddelanden, jobbförfrågningar och pass (utan tidrapport) till en
   // gemensam tidslinje sorterad kronologiskt (äldst överst, nyast nederst).
+  // Tidrapporterna ligger INTE här – de bryts ut till en egen sektion (se nedan),
+  // precis som webbens chatt-tråd, så de aldrig bakas in bland meddelandebubblorna.
   const tidslinje = useMemo(() => {
-    const tidVärde = (v) => {
-      const t = new Date(v).getTime();
-      return Number.isNaN(t) ? 0 : t;
-    };
+    const poster = [
+      ...meddelanden.map((m) => ({ typ: 'meddelande', tid: tidVärde(m.created_at), data: m, key: `m-${m.id}` })),
+      ...förfrågningar.map((f) => ({ typ: 'förfrågan', tid: tidVärde(f.skapad_datum), data: f, key: `f-${f.id}` })),
+      // Ett pass bidrar bara med ett passkort när det saknar tidrapport. Pass med
+      // tidrapport visas i stället via tidrapportsektionen nederst.
+      ...pass.flatMap((p) => {
+        const rapporter = p.tidrapporter ?? (p.tidrapport ? [p.tidrapport] : []);
+        if (rapporter.length) return [];
+        // Ett schema ger ett pass per dag. Utan den här kollapsen skulle ett sommarschema
+        // lägga 60 passkort i tidslinjen. Schemats annons-pass (schemaPassId null) har
+        // alla datum i sina arbetstider och visas i stället som ett samlat kort.
+        if (p.schemaPassId) return [];
+        return [{ typ: 'pass', tid: tidVärde(p.created_at), data: p, key: `p-${p.id}` }];
+      }),
+    ];
+    poster.sort((a, b) => a.tid - b.tid);
+    return poster;
+  }, [meddelanden, förfrågningar, pass]);
+
+  // Tidrapporterna som ska visas i den egna sektionen nederst, filtrerade och
+  // sorterade stigande på tid (nyast sist, som webben).
+  const tidrapporter = useMemo(() => {
     // Den senaste tidrapporten i HELA konversationen (över alla pass). På ett schema
     // ligger varje pass i en egen ansökan med en egen rapport, så "senaste per pass"
     // räcker inte för att dölja de godkända – jämför globalt.
@@ -439,50 +515,24 @@ export default function ChattScreen({ route, navigation }) {
       (bäst, r) => (bäst && tidVärde(bäst.created_at ?? bäst.datum) >= tidVärde(r.created_at ?? r.datum) ? bäst : r),
       null,
     )?.id ?? null;
-    const poster = [
-      ...meddelanden.map((m) => ({ typ: 'meddelande', tid: tidVärde(m.created_at), data: m, key: `m-${m.id}` })),
-      ...förfrågningar.map((f) => ({ typ: 'förfrågan', tid: tidVärde(f.skapad_datum), data: f, key: `f-${f.id}` })),
-      // Varje tidrapport (det kan finnas flera per pass: bestridda + korrigerade) placeras
-      // efter när den skickades (created_at, annars datum) så att den hamnar kronologiskt
-      // bland meddelandena. Pass utan tidrapport sorteras efter när passet/ansökan skapades.
-      ...pass.flatMap((p) => {
-        const rapporter = p.tidrapporter ?? (p.tidrapport ? [p.tidrapport] : []);
-        if (!rapporter.length) {
-          // Ett schema ger ett pass per dag. Utan den här kollapsen skulle ett sommarschema
-          // lägga 60 passkort i tidslinjen. Schemats annons-pass (schemaPassId null) har
-          // alla datum i sina arbetstider och visas i stället som ett samlat kort.
-          // Tidrapporter döljs aldrig – var och en måste godkännas för sig.
-          if (p.schemaPassId) return [];
-          return [{ typ: 'pass', tid: tidVärde(p.created_at), data: p, key: `p-${p.id}` }];
-        }
-        return rapporter.flatMap((r, i) => {
-          const ärSenaste = i === rapporter.length - 1;
 
-          // Godkända tidrapporter som inte är den senaste i hela konversationen döljs –
-          // de är klara och klottrar annars ned tidslinjen på scheman med många pass.
-          // Väntande/bestridda visas alltid. (ärSenaste nedan är per pass och styr
-          // bara korrigeringsknappen på passets senaste rapport.)
-          if (r.status === 'godkänd' && r.id !== senasteRapportId) return [];
+    const poster = pass.flatMap((p) => {
+      const rapporter = p.tidrapporter ?? (p.tidrapport ? [p.tidrapport] : []);
+      return rapporter.flatMap((r, i) => {
+        // ärSenaste är per pass och styr bara korrigeringsknappen på passets senaste rapport.
+        const ärSenaste = i === rapporter.length - 1;
 
-          const tid = tidVärde(r.created_at ?? r.datum);
-          const poster = [{
-            typ: 'tidrapport',
-            tid,
-            data: r,
-            ärSenaste,
-            key: `t-${r.id}`,
-          }];
-          // Ett bestridande visas som ett eget "Bestridd"-kort direkt efter tidrapporten.
-          if (r.status === 'bestridd' && r.bestridande_orsak) {
-            poster.push({ typ: 'bestridd', tid, data: r, key: `b-${r.id}` });
-          }
-          return poster;
-        });
-      }),
-    ];
+        // Godkända tidrapporter som inte är den senaste i hela konversationen döljs –
+        // de är klara och klottrar annars ned sektionen på scheman med många pass.
+        // Väntande/bestridda visas alltid.
+        if (r.status === 'godkänd' && r.id !== senasteRapportId) return [];
+
+        return [{ tid: tidVärde(r.created_at ?? r.datum), data: r, ärSenaste, key: `t-${r.id}` }];
+      });
+    });
     poster.sort((a, b) => a.tid - b.tid);
     return poster;
-  }, [meddelanden, förfrågningar, pass]);
+  }, [pass]);
 
   if (laddar) return <ActivityIndicator style={{ flex: 1 }} size="large" />;
 
@@ -540,6 +590,16 @@ export default function ChattScreen({ route, navigation }) {
             text="Säg hej och kom överens om detaljerna för passet."
           />
         }
+        // Tidrapporterna ligger i en egen sektion sist i scroll-ytan, aldrig bland
+        // meddelandebubblorna – speglar webbens chatt-tråd.
+        ListFooterComponent={
+          <TidrapportSektion
+            tidrapporter={tidrapporter}
+            ärPrivatperson={ärPrivatperson}
+            utbetalningInstallning={användare?.utbetalningInstallning}
+            onUppdaterad={hämta}
+          />
+        }
         renderItem={({ item }) => {
           if (item.typ === 'förfrågan') {
             return (
@@ -549,20 +609,6 @@ export default function ChattScreen({ route, navigation }) {
                 onUppdaterad={hämta}
               />
             );
-          }
-          if (item.typ === 'tidrapport') {
-            return (
-              <TidrapportKort
-                rapport={item.data}
-                ärPrivatperson={ärPrivatperson}
-                utbetalningInstallning={användare?.utbetalningInstallning}
-                ärSenaste={item.ärSenaste}
-                onUppdaterad={hämta}
-              />
-            );
-          }
-          if (item.typ === 'bestridd') {
-            return <BestriddKort rapport={item.data} />;
           }
           if (item.typ === 'pass') {
             return <PassKort pass={item.data} />;
@@ -628,6 +674,10 @@ const styles = StyleSheet.create({
   skickaKnapp: { backgroundColor: '#2563eb', borderRadius: 20, paddingHorizontal: 18, justifyContent: 'center' },
   inaktiv: { backgroundColor: '#c7d2fe' },
   skickaText: { color: '#fff', fontWeight: '600' },
+  tidrapportSektion: { marginTop: 16, paddingTop: 16, borderTopWidth: 1, borderTopColor: '#e5e7eb' },
+  tidrapportSektionRubrik: { fontSize: 12, fontWeight: '700', color: '#9ca3af', letterSpacing: 1, textTransform: 'uppercase' },
+  tidrapportHeaderRad: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  tidrapportPrick: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#ea580c' },
   rapportKort: { backgroundColor: '#fff', borderRadius: 14, padding: 16, marginTop: 12, borderWidth: 1, borderColor: '#e0e7ff' },
   rapportHuvud: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 14 },
   rapportRubrik: { fontSize: 15, fontWeight: '700', color: '#1a1a1a', flex: 1 },
