@@ -16,6 +16,11 @@ export const metadata = {
   openGraph: {
     images: [{ url: '/logotyp.png' }],
   },
+  // Verifierar ägarskap av fastgig.se i Google Search Console. Renderas som
+  // <meta name="google-site-verification" ...> i <head>.
+  verification: {
+    google: '8FDw5SD8laMSUea6ozj6yFMUh8LJbcWvIQ0DkY6AoQM',
+  },
 };
 
 // Explicit viewport så att sidan skalar rätt på telefon (Next sätter detta som default,
