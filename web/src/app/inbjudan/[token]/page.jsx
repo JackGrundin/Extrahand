@@ -379,7 +379,15 @@ function JobbDetaljer({ jobb }) {
       {jobb.adress && (
         <section className="mt-5">
           <h3 className="mb-1 text-[15px] font-bold text-text">Adress</h3>
-          <p className="text-[14px] text-text-dämpad">{jobb.adress}</p>
+          {/* Klickbar länk som öppnar adressen i Google Maps i en ny flik (som appen). */}
+          <a
+            href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(jobb.adress)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-[14px] text-primär hover:underline"
+          >
+            {jobb.adress}
+          </a>
         </section>
       )}
 

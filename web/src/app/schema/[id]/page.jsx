@@ -134,6 +134,22 @@ export default function PrivatSchemaVy() {
         <p className="mt-5 whitespace-pre-wrap text-[15px] leading-relaxed text-text-dämpad">{schema.beskrivning}</p>
       )}
 
+      {/* Adress – bara för den som överväger att söka (precis som appens SchemaDetaljScreen).
+          Klickbar länk som öppnar adressen i Google Maps i en ny flik. */}
+      {ärPrivatperson && schema.adress && (
+        <section className="mt-6">
+          <h2 className="mb-1 text-[17px] font-bold text-text">Adress</h2>
+          <a
+            href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(schema.adress)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-[15px] text-primär hover:underline"
+          >
+            {schema.adress}
+          </a>
+        </section>
+      )}
+
       {/* Löneavdrag visas INNAN ansökan – den sökande ska se avdragen först. */}
       {Array.isArray(schema.avdrag) && schema.avdrag.length > 0 && (
         <section className="mt-6">
