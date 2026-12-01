@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef, useCallback, useMemo } from 'react';
 import { View, Text, FlatList, TextInput, TouchableOpacity, StyleSheet, KeyboardAvoidingView, Platform, ActivityIndicator, Alert, Modal } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
+import { useHeaderHeight } from '@react-navigation/elements';
 import { Ionicons } from '@expo/vector-icons';
 import { api, felText } from '../api/klient';
 import { useAuth } from '../context/AuthContext';
@@ -367,6 +368,9 @@ export default function ChattScreen({ route, navigation }) {
   const { användare } = useAuth();
   const { markeraLäst } = useNotifikationer();
   const ärPrivatperson = användare?.typ === 'privatperson';
+  // Dynamisk headerhöjd så KeyboardAvoidingView kompenserar rätt (samma mönster som
+  // JobbDetalj/SchemaDetalj m.fl.) – en hårdkodad offset stämde inte på alla enheter.
+  const rubrikHöjd = useHeaderHeight();
 
   const [motpartId, setMotpartId] = useState(route.params?.medAnvandareId ?? null);
   const [motpartNamn, setMotpartNamn] = useState(route.params?.motpartNamn ?? null);
@@ -539,7 +543,7 @@ export default function ChattScreen({ route, navigation }) {
   if (laddar) return <ActivityIndicator style={{ flex: 1 }} size="large" />;
 
   return (
-    <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={90}>
+    <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={rubrikHöjd}>
       {refresh.LoggaOverlay}
       {motpartNamn && (
         motpartId != null ? (
