@@ -19,34 +19,46 @@ import { ärGiltigStad } from '@/utils/stad';
 const MAX_BILD_BYTES = 3 * 1024 * 1024;
 
 export default function Profil() {
-  const { uppdateraAnvändare } = useAuth();
+  const { uppdateraAnvändare, användare } = useAuth();
   const filInput = useRef(null);
 
-  const [form, setForm] = useState({ beskrivning: '', bransch: '', stad: '', hemsida: '' });
-  const [namn, setNamn] = useState('');
-  const [email, setEmail] = useState('');
-  const [profilBild, setProfilBild] = useState(null);
+  // Seed direkt från den redan hämtade profilen i AuthContext → ingen blockerande spinner
+  // vid varje besök. En bakgrundshämtning uppdaterar sedan fält som kan saknas i den cachade
+  // användaren (t.ex. direkt efter inloggning) utan att skriva över egna ändringar.
+  const [form, setForm] = useState({
+    beskrivning: användare?.beskrivning ?? '',
+    bransch: användare?.bransch ?? '',
+    stad: användare?.stad ?? '',
+    hemsida: användare?.hemsida ?? '',
+  });
+  const [namn, setNamn] = useState(användare?.namn ?? '');
+  const [email, setEmail] = useState(användare?.email ?? '');
+  const [profilBild, setProfilBild] = useState(användare?.profilBild ?? null);
 
-  const [laddar, setLaddar] = useState(true);
+  const [laddar, setLaddar] = useState(!användare);
   const [sparar, setSparar] = useState(false);
   const [laddarBild, setLaddarBild] = useState(false);
   const [fel, setFel] = useState('');
   const [stadFel, setStadFel] = useState('');
   const [sparat, setSparat] = useState(false);
+  const rörd = useRef(false); // true så fort användaren redigerat ett formulärfält
 
   useEffect(() => {
     (async () => {
       try {
         const p = await api.hämtaProfil();
-        setForm({
-          beskrivning: p.beskrivning ?? '',
-          bransch: p.bransch ?? '',
-          stad: p.stad ?? '',
-          hemsida: p.hemsida ?? '',
-        });
         setNamn(p.namn ?? '');
         setEmail(p.email ?? '');
         setProfilBild(p.profilBild ?? null);
+        // Skriv bara över formuläret om användaren inte redan börjat redigera.
+        if (!rörd.current) {
+          setForm({
+            beskrivning: p.beskrivning ?? '',
+            bransch: p.bransch ?? '',
+            stad: p.stad ?? '',
+            hemsida: p.hemsida ?? '',
+          });
+        }
       } catch (f) {
         setFel(felText(f));
       } finally {
@@ -56,6 +68,7 @@ export default function Profil() {
   }, []);
 
   function sätt(nyckel, värde) {
+    rörd.current = true;
     setForm((f) => ({ ...f, [nyckel]: värde }));
     setSparat(false);
   }

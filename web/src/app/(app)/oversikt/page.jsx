@@ -5,12 +5,13 @@
 // "Pass att avsluta" och "Nya ansökningar". "Pass att avsluta" räknas exakt som appens
 // AttAvslutaContext: jobb (aktiva + tidigare) utan tidrapport där sista sluttiden
 // passerat och någon godkänts.
-import { Suspense, useEffect, useMemo, useState } from 'react';
+import { Suspense, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import Besked from '@/components/ui/Besked';
 import { api, felText } from '@/lib/api';
+import { useCachadData } from '@/lib/dataCache';
 import { behöverAvslutas, förstaArbetsdatum, formatDagDatum, formatPeriod, parsaArbetstider } from '@/utils/datumHelper';
 
 // accent styr en tunn färgad topplist som drar ögat till det som kräver handling.
@@ -72,30 +73,25 @@ function ÖversiktInnehåll() {
   const sök = useSearchParams();
   const stripeStatus = sök.get('status');
 
-  const [data, setData] = useState(null);
-  const [fel, setFel] = useState('');
   const [uppgraderingsfel, setUppgraderingsfel] = useState('');
 
-  useEffect(() => {
-    let avbruten = false;
-    (async () => {
-      try {
-        const [jobb, scheman, tidigare, rapporter, prenumeration] = await Promise.all([
-          api.minaJobb(),
-          api.minaScheman(),
-          api.minaTidigareJobb(),
-          api.tidrapporterFörFöretag(),
-          api.prenumerationStatus().catch(() => null),
-        ]);
-        if (!avbruten) setData({ jobb, scheman, tidigare, rapporter, prenumeration });
-      } catch (f) {
-        if (!avbruten) setFel(f?.message || 'Kunde inte hämta översikten');
-      }
-    })();
-    return () => {
-      avbruten = true;
-    };
-  }, []);
+  // Cachad payload: back-navigering till dashboarden visar senaste datan direkt i stället
+  // för fem nya parallella anrop varje gång.
+  const { data, fel } = useCachadData('oversikt', () =>
+    Promise.all([
+      api.minaJobb(),
+      api.minaScheman(),
+      api.minaTidigareJobb(),
+      api.tidrapporterFörFöretag(),
+      api.prenumerationStatus().catch(() => null),
+    ]).then(([jobb, scheman, tidigare, rapporter, prenumeration]) => ({
+      jobb,
+      scheman,
+      tidigare,
+      rapporter,
+      prenumeration,
+    }))
+  );
 
   const härledd = useMemo(() => {
     if (!data) return null;

@@ -9,6 +9,7 @@ import Image from 'next/image';
 import Sidomeny from '@/components/app/Sidomeny';
 import { useAuth } from '@/context/AuthContext';
 import { useRealtidsPing } from '@/context/RealtidsContext';
+import { useFördröjdCallback } from '@/lib/useFordrojdCallback';
 import { useToaster } from '@/components/ui/Toast';
 import { api } from '@/lib/api';
 
@@ -83,26 +84,45 @@ export default function AppSkal({ children }) {
     }
   }, [minId]);
 
-  // Ladda vid montering och varje gång man byter sida (så badgen nollas efter att man
-  // tittat på ansökningar/meddelanden). Nollställ oläst-stämpeln när inboxen öppnas.
+  // Ladda badge-räknarna en gång när skalet monteras (och om inloggad användare byts).
+  // Tidigare kördes alla fyra anropen om på VARJE sidbyte, bara för badges – det stod för
+  // merparten av "laddar mycket vid sidbyten". Nu räcker mount + realtids-ping, plus de två
+  // riktade uppdateringarna nedan.
   useEffect(() => {
-    if (sökväg?.startsWith('/meddelanden')) sättSedd(Date.now());
     laddaBadges();
     laddaOlästa();
     laddaInkorg();
-  }, [laddaBadges, laddaOlästa, laddaInkorg, sökväg]);
+  }, [laddaBadges, laddaOlästa, laddaInkorg]);
+
+  // Riktade badge-uppdateringar vid sidbyte – bara där en badge faktiskt kan ha nollats:
+  // • öppnar man inboxen är allt sett → stämpla sedd och nolla meddelande-badgen lokalt
+  //   (ingen fetch, allt fram till nu räknas som läst).
+  // • tittar man på ansökningar nollar detaljsidan dem server-sidigt (markera-ansokningar-
+  //   sedda), så annons-badgen räknas om när man rör sig i /annonser-delen igen.
+  useEffect(() => {
+    if (sökväg?.startsWith('/meddelanden')) {
+      sättSedd(Date.now());
+      setBadges((prev) => ({ ...prev, meddelanden: 0 }));
+    } else if (sökväg?.startsWith('/annonser')) {
+      laddaBadges();
+    }
+  }, [sökväg, laddaBadges]);
 
   // Realtid: en ny ansökan uppdaterar annons-badgen, ett nytt meddelande uppdaterar
-  // oläst-badgen och visar en toast.
+  // oläst-badgen och visar en toast. Omladdningarna coalescas så en skur av signaler ger ett
+  // anrop var; toasten visas direkt så den inte fördröjs.
+  const laddaBadgesFördröjt = useFördröjdCallback(laddaBadges);
+  const laddaOlästaFördröjt = useFördröjdCallback(laddaOlästa);
+  const laddaInkorgFördröjt = useFördröjdCallback(laddaInkorg);
   useRealtidsPing((p) => {
-    if (p?.typ === 'ansokan') laddaBadges();
+    if (p?.typ === 'ansokan') laddaBadgesFördröjt();
     if (p?.typ === 'meddelande') {
-      laddaOlästa();
+      laddaOlästaFördröjt();
       visa({ titel: 'Nytt meddelande', text: 'Du har fått ett nytt meddelande.', href: '/meddelanden' });
     }
     // Inkorgen reagerar på allt som kan skapa eller lösa en åtgärd (ansökan, tidrapport,
     // bestridande). Billigare att räkna om på relevanta signaler än att polla.
-    if (['ansokan', 'tidrapport', 'pass-status'].includes(p?.typ)) laddaInkorg();
+    if (['ansokan', 'tidrapport', 'pass-status'].includes(p?.typ)) laddaInkorgFördröjt();
   });
 
   // Stäng mobildrawern vid sidbyte.

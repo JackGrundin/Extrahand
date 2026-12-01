@@ -2,12 +2,14 @@
 
 // Mina annonser: tre flikar som speglar appens MinaJobbScreen – Pass (aktiva enstaka jobb,
 // med pass som behöver avslutas pinnade överst), Scheman och Historik (tidrapporter).
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import Besked from '@/components/ui/Besked';
 import JobbKort from '@/components/app/JobbKort';
 import SchemaKort from '@/components/app/SchemaKort';
 import { api } from '@/lib/api';
+import { useCachadData } from '@/lib/dataCache';
+import { useFördröjdCallback } from '@/lib/useFordrojdCallback';
 import { useRealtidsPing } from '@/context/RealtidsContext';
 import { behöverAvslutas } from '@/utils/datumHelper';
 import { STATUSFÄRGER_TIDRAPPORT, formateraPris } from '@/utils/konstanter';
@@ -33,36 +35,24 @@ function TomRad({ text, länkText, href }) {
 
 export default function MinaAnnonser() {
   const [flik, setFlik] = useState('pass');
-  const [data, setData] = useState(null);
-  const [fel, setFel] = useState('');
   const [klart, setKlart] = useState('');
-  const [laddar, setLaddar] = useState(true);
 
-  const hämta = useCallback(async () => {
-    setFel('');
-    try {
-      const [jobb, tidigare, scheman, rapporter] = await Promise.all([
-        api.minaJobb(),
-        api.minaTidigareJobb(),
-        api.minaScheman(),
-        api.tidrapporterFörFöretag(),
-      ]);
-      setData({ jobb, tidigare, scheman, rapporter });
-    } catch (f) {
-      setFel(f?.message || 'Kunde inte hämta annonserna');
-    } finally {
-      setLaddar(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    hämta();
-  }, [hämta]);
+  // Cachad payload: back-navigering till annonserna visar senaste datan direkt i stället
+  // för fyra nya parallella anrop. Realtids-ping tvingar en färsk omhämtning.
+  const { data, fel, laddar, uppdatera } = useCachadData('annonser', () =>
+    Promise.all([
+      api.minaJobb(),
+      api.minaTidigareJobb(),
+      api.minaScheman(),
+      api.tidrapporterFörFöretag(),
+    ]).then(([jobb, tidigare, scheman, rapporter]) => ({ jobb, tidigare, scheman, rapporter }))
+  );
 
   // Realtid: hämta om annonserna när en ansökan kommer in eller en tidrapport ändras.
-  // Filtrera på typ – hämta() gör fyra parallella anrop och meddelande-pings är frekventa.
+  // Filtrera på typ och coalesca skurar (fyra parallella anrop; meddelande-pings är frekventa).
+  const uppdateraFördröjt = useFördröjdCallback(uppdatera);
   useRealtidsPing((p) => {
-    if (p?.typ === 'ansokan' || p?.typ === 'tidrapport') hämta();
+    if (p?.typ === 'ansokan' || p?.typ === 'tidrapport') uppdateraFördröjt();
   });
 
   // Jobb som redan har en tidrapport – styr både pinningen nedan och om passkortet ska
@@ -146,7 +136,7 @@ export default function MinaAnnonser() {
                       key={j.id}
                       jobb={j}
                       redanAvslutad={avslutadeJobbIds.has(j.id)}
-                      onÄndrad={hämta}
+                      onÄndrad={uppdatera}
                       onAvslutat={(titel) =>
                         setKlart(`Passet "${titel}" avslutades – tidrapporten skickades till arbetstagaren för godkännande.`)
                       }
@@ -163,7 +153,7 @@ export default function MinaAnnonser() {
             ) : (
               <div className="grid gap-4 sm:grid-cols-2">
                 {schemalista.map((s) => (
-                  <SchemaKort key={s.id} schema={s} onÄndrad={hämta} />
+                  <SchemaKort key={s.id} schema={s} onÄndrad={uppdatera} />
                 ))}
               </div>
             ))}

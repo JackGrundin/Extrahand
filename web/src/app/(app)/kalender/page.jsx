@@ -10,6 +10,7 @@ import Besked from '@/components/ui/Besked';
 import MånadsKalender from '@/components/app/MånadsKalender';
 import VeckoRutnät, { måndagIVeckan } from '@/components/app/VeckoRutnät';
 import { useRealtidsPing } from '@/context/RealtidsContext';
+import { useFördröjdCallback } from '@/lib/useFordrojdCallback';
 import { api } from '@/lib/api';
 import { datumTillIso, veckodagsNamn, formatDagDatum } from '@/utils/datumHelper';
 import { grupperaPerKategori } from '@/utils/schemaPass';
@@ -78,8 +79,12 @@ export default function Kalender() {
     hämta();
   }, [hämta]);
 
-  // En ny/ändrad ansökan kan ändra bemanningen → hämta om.
-  useRealtidsPing(() => hämta());
+  // Bara bemanningspåverkande signaler: en godkänd/återtagen/avhoppad plats (pass-status)
+  // eller en ny ansökan. Tidrapporter/meddelanden/betyg rör inte kalendern. Coalesca skurar.
+  const hämtaFördröjt = useFördröjdCallback(hämta);
+  useRealtidsPing((p) => {
+    if (p?.typ === 'pass-status' || p?.typ === 'ansokan') hämtaFördröjt();
+  });
 
   const passPerDatum = useMemo(() => {
     const karta = {};

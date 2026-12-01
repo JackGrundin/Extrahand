@@ -5,11 +5,13 @@
 // företaget och en person slås ihop till en konversation, så två pass ger inte två chattar.
 // Varje kort länkar till gruppens aktivAnsokanId; chattvyn slår upp motparten därifrån.
 // Realtidsping hämtar om listan så nya meddelanden/ansökningar dyker upp utan omladdning.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import Link from 'next/link';
 import Besked from '@/components/ui/Besked';
 import { useRealtidsPing } from '@/context/RealtidsContext';
 import { api } from '@/lib/api';
+import { useCachadData } from '@/lib/dataCache';
+import { useFördröjdCallback } from '@/lib/useFordrojdCallback';
 
 function tidKort(iso) {
   if (!iso) return '';
@@ -32,27 +34,19 @@ function gruppStatus(k) {
 }
 
 export default function MeddelandeInkorg() {
-  const [konversationer, setKonversationer] = useState([]);
-  const [fel, setFel] = useState('');
-  const [laddar, setLaddar] = useState(true);
+  // Cachad lista: back-navigering till inkorgen visar senaste konversationerna direkt.
+  // Realtids-ping tvingar en färsk omhämtning så nya meddelanden dyker upp utan omladdning.
+  const { data: konversationer, fel, laddar, uppdatera } = useCachadData('konversationer', () =>
+    api.konversationer().then((d) => (Array.isArray(d) ? d : []))
+  );
 
-  const hämta = useCallback(async () => {
-    setFel('');
-    try {
-      const data = await api.konversationer();
-      setKonversationer(Array.isArray(data) ? data : []);
-    } catch (f) {
-      setFel(f?.message || 'Kunde inte hämta meddelanden');
-    } finally {
-      setLaddar(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    hämta();
-  }, [hämta]);
-
-  useRealtidsPing(() => hämta());
+  // Bara inkorgs-relevanta signaler: ett nytt/ändrat meddelande (ordning + oläst) eller en ny
+  // ansökan (skapar en ny konversation per motpart). Tidrapporter/betyg m.m. rör inte inkorgen.
+  // Coalesca skurar till en omhämtning.
+  const uppdateraFördröjt = useFördröjdCallback(uppdatera);
+  useRealtidsPing((p) => {
+    if (p?.typ === 'meddelande' || p?.typ === 'ansokan') uppdateraFördröjt();
+  });
 
   const lista = useMemo(() => {
     return (konversationer ?? [])

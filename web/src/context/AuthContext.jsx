@@ -18,6 +18,7 @@ import {
   hämtaToken,
   lyssnaPåAuthFel,
 } from '@/lib/api';
+import { rensaCache } from '@/lib/dataCache';
 
 const AuthContext = createContext(null);
 
@@ -27,6 +28,7 @@ export function AuthProvider({ children }) {
 
   const loggaUt = useCallback(() => {
     rensaToken();
+    rensaCache(); // töm den sidcachade datan så inget läcker till nästa konto
     setAnvändare(null);
     // Hård omladdning garanterar att ALL state (context, cachning) rensas – säkrare än
     // router.push, och täcker även publika sidor utan egen route-guard. rensaToken() körs
