@@ -476,6 +476,72 @@ async function återställPass(id) {
   if (error) throw error;
 }
 
+// ------------------------------------------------------- Frånvaro
+
+// Privatpersonen anmäler att hen inte kan jobba ett kommande pass. Till skillnad från
+// företagets ställInPass/sättPassInställt BEHÅLLER vi anvandare_id och ansokan_id – personen
+// förblir kopplad så att en godkänd återställning bara blir en statusflip tillbaka till
+// 'planerad'. Statusen 'frånvaro' faller ur cronens .eq('status','planerad')-filter, så
+// ingen automatisk tidrapport skapas för passet.
+async function anmälFrånvaro(id, orsak, kommentar) {
+  const { error } = await supabase
+    .from('schema_pass')
+    .update({
+      status: 'frånvaro',
+      franvaro_orsak: orsak,
+      franvaro_kommentar: kommentar || null,
+      franvaro_anmald_at: new Date().toISOString(),
+    })
+    .eq('id', id);
+  if (error) throw error;
+}
+
+// Personen begär att ångra sin frånvaro. Passet stannar i 'frånvaro' tills företaget
+// godkänner – bara stämpeln sätts.
+async function begärÅterställning(id) {
+  const { error } = await supabase
+    .from('schema_pass')
+    .update({ aterstallning_begard_at: new Date().toISOString() })
+    .eq('id', id);
+  if (error) throw error;
+}
+
+// Företaget godkänner återställningen: passet går tillbaka till 'planerad' och alla
+// frånvarofält nollas. anvandare_id/ansokan_id rördes aldrig, så personen är redan kopplad.
+async function godkännÅterställning(id) {
+  const { error } = await supabase
+    .from('schema_pass')
+    .update({
+      status: 'planerad',
+      franvaro_orsak: null,
+      franvaro_kommentar: null,
+      franvaro_anmald_at: null,
+      aterstallning_begard_at: null,
+    })
+    .eq('id', id);
+  if (error) throw error;
+}
+
+// Företaget nekar återställningen: passet stannar i 'frånvaro', bara begäran-stämpeln rensas.
+async function nekaÅterställning(id) {
+  const { error } = await supabase
+    .from('schema_pass')
+    .update({ aterstallning_begard_at: null })
+    .eq('id', id);
+  if (error) throw error;
+}
+
+// Länkar frånvaropasset till den ersättarannons (vanligt Jobb) företaget publicerat. FK:n
+// har on delete set null, så när annonsen tas bort nollas länken och återställning kan
+// godkännas igen.
+async function kopplaErsättareJobb(id, jobb_id) {
+  const { error } = await supabase
+    .from('schema_pass')
+    .update({ ersattare_jobb_id: jobb_id })
+    .eq('id', id);
+  if (error) throw error;
+}
+
 // Har schemat något pass som redan genomförts? Avgör om påslag och passräknare ska
 // nollas vid ett återkallande – ett schema där någon faktiskt jobbat ska faktureras.
 async function harGenomförtPass(schema_id) {
@@ -503,6 +569,10 @@ async function hämtaJobbIdnFörSchema(schema_id) {
 
 // Pass som är redo att rapporteras: tilldelade, ännu inte rapporterade, och vars datum
 // passerat (sluttiden kontrolleras av cron-jobbet, som kan tidszonerna).
+//
+// OBS: .eq('status','planerad') exkluderar automatiskt pass med status 'frånvaro' (och
+// 'installt'/'rapporterad'). Ett frånvaroanmält pass ska aldrig få en automatisk tidrapport,
+// och behöver därför inget eget filter här.
 async function hämtaPassAttRapportera(tillDatum) {
   const { data, error } = await supabase
     .from('schema_pass')
@@ -608,7 +678,7 @@ async function hämtaKalenderPass(foretag_id, från, till) {
   // sättSchemaTilldelning skriver på scheman-raden vid tilldelning.
   const { data: scheman } = await supabase
     .from('scheman')
-    .select('id, titel, kategori, ob_tillagg, timlon, paslag')
+    .select('id, titel, kategori, ob_tillagg, timlon, paslag, adress, plats')
     .eq('foretag_id', foretag_id)
     .neq('status', 'avbrutet');
 
@@ -638,8 +708,10 @@ async function hämtaKalenderPass(foretag_id, från, till) {
       datum: p.datum,
       starttid: p.starttid,
       sluttid: p.sluttid,
-      // Behövs för att kalenderns passkort ska kunna öppna schemat.
+      // Behövs för att kalenderns passkort ska kunna öppna schemat, och passId för att kunna
+      // koppla en ersättarannons till just det här passet.
       schemaId: p.schema_id,
+      passId: p.id,
       // null när passet ännu inte är tillsatt. Kalendern skiljer bemannat från obemannat
       // på just det – obemannade pass kommer med här med flit, de är det företaget
       // behöver agera på.
@@ -658,6 +730,13 @@ async function hämtaKalenderPass(foretag_id, från, till) {
       jobbId: null,
       typ: 'schema',
       status: p.status,
+      // Frånvarofält så kalendern kan markera frånvaro, visa väntande ångra-begäran och
+      // förifylla ersättarannonsen. adress/plats behövs just för ersättarannonsen.
+      franvaroOrsak: p.franvaro_orsak ?? null,
+      aterstallningBegärd: p.aterstallning_begard_at != null,
+      ersättareJobbId: p.ersattare_jobb_id ?? null,
+      adress: schemaMap[p.schema_id]?.adress ?? null,
+      plats: schemaMap[p.schema_id]?.plats ?? null,
     };
   });
 }
@@ -758,6 +837,11 @@ module.exports = {
   sättPassInställt,
   ställInPass,
   återställPass,
+  anmälFrånvaro,
+  begärÅterställning,
+  godkännÅterställning,
+  nekaÅterställning,
+  kopplaErsättareJobb,
   harGenomförtPass,
   hämtaJobbIdnFörSchema,
   hämtaPassAttRapportera,

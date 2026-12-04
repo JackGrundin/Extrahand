@@ -20,6 +20,11 @@ const {
   sättPassInställt,
   ställInPass,
   återställPass,
+  anmälFrånvaro,
+  begärÅterställning,
+  godkännÅterställning,
+  nekaÅterställning,
+  kopplaErsättareJobb,
   taBortSchema,
 } = require('../db/scheman');
 const { GILTIGA_TYPER: AVDRAGSTYPER, skapaAvdrag, hämtaAktivaAvdrag, avaktiveraAvdrag } = require('../db/schemaAvdrag');
@@ -703,6 +708,232 @@ router.post('/:id/pass/:passId/aterstall', kräverInloggning, kräverTyp('föret
   } catch (fel) {
     console.error('Fel vid återställning av schemapass:', fel);
     res.status(500).json({ fel: 'Serverfel vid återställning av pass' });
+  }
+});
+
+// ----------------------------------------------------------------- Frånvaro
+
+const FRÅNVARO_ORSAKER = ['sjuk', 'nodsituation', 'annat'];
+
+// POST /api/scheman/:id/pass/:passId/franvaro — den TILLSATTA privatpersonen anmäler att hen
+// inte kan jobba ett kommande pass. Passet får status 'frånvaro' (ingen auto-tidrapport skapas)
+// och företaget notifieras. Personen förblir kopplad (anvandare_id/ansokan_id rörs inte), så en
+// godkänd återställning är bara en statusflip tillbaka.
+router.post('/:id/pass/:passId/franvaro', kräverInloggning, kräverTyp('privatperson'), async (req, res) => {
+  try {
+    const schema = await hämtaSchemaViaId(req.params.id);
+    if (!schema) return res.status(404).json({ fel: 'Schemat hittades inte' });
+
+    const passet = await hämtaPassViaId(req.params.passId);
+    if (!passet || String(passet.schema_id) !== String(schema.id)) {
+      return res.status(404).json({ fel: 'Passet hittades inte' });
+    }
+    if (String(passet.anvandare_id) !== String(req.användare.id)) {
+      return res.status(403).json({ fel: 'Du är inte tilldelad det här passet' });
+    }
+    if (passet.tidrapport_id) {
+      return res.status(409).json({ fel: 'Passet är redan rapporterat' });
+    }
+    if (passet.installt_at) {
+      return res.status(409).json({ fel: 'Passet är inställt av företaget' });
+    }
+    if (passet.status !== 'planerad') {
+      return res.status(409).json({ fel: 'Frånvaro kan bara anmälas på planerade pass' });
+    }
+    if (passet.datum < idagStockholm(new Date())) {
+      return res.status(400).json({ fel: 'Frånvaro kan inte anmälas på ett passerat pass' });
+    }
+
+    const orsak = typeof req.body?.orsak === 'string' ? req.body.orsak.trim() : '';
+    if (!FRÅNVARO_ORSAKER.includes(orsak)) {
+      return res.status(400).json({ fel: 'Ogiltig orsak' });
+    }
+    const kommentar = typeof req.body?.kommentar === 'string' ? req.body.kommentar.trim() : '';
+
+    await anmälFrånvaro(passet.id, orsak, kommentar);
+
+    // Notis till företaget.
+    try {
+      const namnMap = await hämtaNamnFörAnvändare([req.användare.id]);
+      const namn = namnMap[req.användare.id] || 'En person';
+      const token = await hämtaPushToken(schema.foretag_id);
+      await skickaNotifikation(
+        token,
+        'Frånvaro anmäld',
+        `${namn} har anmält frånvaro för passet ${passet.datum} ${passet.starttid}–${passet.sluttid}.`
+      );
+    } catch (pushFel) {
+      console.error('Kunde inte skicka notis om frånvaro:', pushFel);
+    }
+
+    sändRealtidsPing(schema.foretag_id, 'pass-status');
+    sändRealtidsPing(passet.anvandare_id, 'pass-status');
+    res.json({ ok: true });
+  } catch (fel) {
+    console.error('Fel vid anmälan av frånvaro:', fel);
+    res.status(500).json({ fel: 'Serverfel vid anmälan av frånvaro' });
+  }
+});
+
+// POST /api/scheman/:id/pass/:passId/franvaro/angra — personen begär att ångra sin frånvaro.
+// Passet stannar i 'frånvaro' tills företaget godkänner; bara begäran-stämpeln sätts.
+router.post('/:id/pass/:passId/franvaro/angra', kräverInloggning, kräverTyp('privatperson'), async (req, res) => {
+  try {
+    const schema = await hämtaSchemaViaId(req.params.id);
+    if (!schema) return res.status(404).json({ fel: 'Schemat hittades inte' });
+
+    const passet = await hämtaPassViaId(req.params.passId);
+    if (!passet || String(passet.schema_id) !== String(schema.id)) {
+      return res.status(404).json({ fel: 'Passet hittades inte' });
+    }
+    if (String(passet.anvandare_id) !== String(req.användare.id)) {
+      return res.status(403).json({ fel: 'Du är inte tilldelad det här passet' });
+    }
+    if (passet.status !== 'frånvaro') {
+      return res.status(409).json({ fel: 'Ingen frånvaro att ångra' });
+    }
+    if (passet.aterstallning_begard_at) {
+      return res.status(409).json({ fel: 'Du har redan begärt att ångra frånvaron' });
+    }
+
+    await begärÅterställning(passet.id);
+
+    try {
+      const namnMap = await hämtaNamnFörAnvändare([req.användare.id]);
+      const namn = namnMap[req.användare.id] || 'En person';
+      const token = await hämtaPushToken(schema.foretag_id);
+      await skickaNotifikation(
+        token,
+        'Begäran om att ångra frånvaro',
+        `${namn} vill ångra sin frånvaro för passet ${passet.datum}. Godkänn återställningen.`
+      );
+    } catch (pushFel) {
+      console.error('Kunde inte skicka notis om ångra-begäran:', pushFel);
+    }
+
+    sändRealtidsPing(schema.foretag_id, 'pass-status');
+    sändRealtidsPing(passet.anvandare_id, 'pass-status');
+    res.json({ ok: true });
+  } catch (fel) {
+    console.error('Fel vid begäran om att ångra frånvaro:', fel);
+    res.status(500).json({ fel: 'Serverfel vid begäran om att ångra frånvaro' });
+  }
+});
+
+// POST /api/scheman/:id/pass/:passId/franvaro/godkann-aterstallning — företaget godkänner att
+// personen ångrar frånvaron. Passet går tillbaka till 'planerad'. Finns en öppen ersättarannons
+// måste den tas bort först (409), annars vore passet dubbelbemannat.
+router.post('/:id/pass/:passId/franvaro/godkann-aterstallning', kräverInloggning, kräverTyp('företag'), async (req, res) => {
+  try {
+    const schema = await hämtaSchemaViaId(req.params.id);
+    if (!schema) return res.status(404).json({ fel: 'Schemat hittades inte' });
+    if (String(schema.foretag_id) !== String(req.användare.id)) {
+      return res.status(403).json({ fel: 'Åtkomst nekad' });
+    }
+
+    const passet = await hämtaPassViaId(req.params.passId);
+    if (!passet || String(passet.schema_id) !== String(schema.id)) {
+      return res.status(404).json({ fel: 'Passet hittades inte' });
+    }
+    if (passet.status !== 'frånvaro' || !passet.aterstallning_begard_at) {
+      return res.status(409).json({ fel: 'Ingen återställning att godkänna' });
+    }
+    if (passet.ersattare_jobb_id) {
+      return res.status(409).json({ fel: 'Avsluta ersättarannonsen först' });
+    }
+
+    await godkännÅterställning(passet.id);
+
+    if (passet.anvandare_id) {
+      try {
+        const token = await hämtaPushToken(passet.anvandare_id);
+        await skickaNotifikation(
+          token,
+          'Frånvaro återställd',
+          `Din frånvaro för passet ${passet.datum} har återställts – du är schemalagd igen.`
+        );
+      } catch (pushFel) {
+        console.error('Kunde inte skicka notis om godkänd återställning:', pushFel);
+      }
+    }
+
+    sändRealtidsPing(schema.foretag_id, 'pass-status');
+    sändRealtidsPing(passet.anvandare_id, 'pass-status');
+    res.json({ ok: true });
+  } catch (fel) {
+    console.error('Fel vid godkännande av återställning:', fel);
+    res.status(500).json({ fel: 'Serverfel vid godkännande av återställning' });
+  }
+});
+
+// POST /api/scheman/:id/pass/:passId/franvaro/neka-aterstallning — företaget nekar; passet
+// stannar i 'frånvaro' och begäran-stämpeln rensas.
+router.post('/:id/pass/:passId/franvaro/neka-aterstallning', kräverInloggning, kräverTyp('företag'), async (req, res) => {
+  try {
+    const schema = await hämtaSchemaViaId(req.params.id);
+    if (!schema) return res.status(404).json({ fel: 'Schemat hittades inte' });
+    if (String(schema.foretag_id) !== String(req.användare.id)) {
+      return res.status(403).json({ fel: 'Åtkomst nekad' });
+    }
+
+    const passet = await hämtaPassViaId(req.params.passId);
+    if (!passet || String(passet.schema_id) !== String(schema.id)) {
+      return res.status(404).json({ fel: 'Passet hittades inte' });
+    }
+    if (passet.status !== 'frånvaro' || !passet.aterstallning_begard_at) {
+      return res.status(409).json({ fel: 'Ingen återställning att neka' });
+    }
+
+    await nekaÅterställning(passet.id);
+
+    if (passet.anvandare_id) {
+      try {
+        const token = await hämtaPushToken(passet.anvandare_id);
+        await skickaNotifikation(
+          token,
+          'Återställning nekad',
+          `Din begäran om att ångra frånvaron för passet ${passet.datum} har nekats.`
+        );
+      } catch (pushFel) {
+        console.error('Kunde inte skicka notis om nekad återställning:', pushFel);
+      }
+    }
+
+    sändRealtidsPing(schema.foretag_id, 'pass-status');
+    sändRealtidsPing(passet.anvandare_id, 'pass-status');
+    res.json({ ok: true });
+  } catch (fel) {
+    console.error('Fel vid nekande av återställning:', fel);
+    res.status(500).json({ fel: 'Serverfel vid nekande av återställning' });
+  }
+});
+
+// PATCH /api/scheman/:id/pass/:passId/koppla-ersattare — länkar frånvaropasset till den
+// ersättarannons (vanligt Jobb) företaget nyss publicerat. Anropas direkt efter publiceringen.
+router.patch('/:id/pass/:passId/koppla-ersattare', kräverInloggning, kräverTyp('företag'), async (req, res) => {
+  try {
+    const schema = await hämtaSchemaViaId(req.params.id);
+    if (!schema) return res.status(404).json({ fel: 'Schemat hittades inte' });
+    if (String(schema.foretag_id) !== String(req.användare.id)) {
+      return res.status(403).json({ fel: 'Åtkomst nekad' });
+    }
+
+    const passet = await hämtaPassViaId(req.params.passId);
+    if (!passet || String(passet.schema_id) !== String(schema.id)) {
+      return res.status(404).json({ fel: 'Passet hittades inte' });
+    }
+    if (passet.status !== 'frånvaro') {
+      return res.status(409).json({ fel: 'Passet är inte frånvaroanmält' });
+    }
+
+    const jobbId = req.body?.jobb_id;
+    if (!jobbId) return res.status(400).json({ fel: 'jobb_id krävs' });
+
+    await kopplaErsättareJobb(passet.id, jobbId);
+    res.json({ ok: true });
+  } catch (fel) {
+    console.error('Fel vid koppling av ersättarannons:', fel);
+    res.status(500).json({ fel: 'Serverfel vid koppling av ersättarannons' });
   }
 });
 

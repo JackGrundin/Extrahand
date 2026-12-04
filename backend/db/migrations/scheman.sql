@@ -45,7 +45,7 @@ create table if not exists schema_pass (
   starttid text not null,
   sluttid text not null,
   anvandare_id bigint references "användare"(id) on delete set null,
-  -- planerad | rapporterad | installt.
+  -- planerad | rapporterad | installt | frånvaro (se schema_franvaro.sql).
   -- Statusen är samtidigt cron-jobbets biljett: auto-tidrapporten skapas bara av den
   -- körning som lyckas flytta passet planerad -> rapporterad. Varken två överlappande
   -- körningar eller en omstart mitt i kan därmed ge två tidrapporter för samma pass.

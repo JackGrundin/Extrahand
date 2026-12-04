@@ -6,8 +6,9 @@ import { useRealtidsPing } from '../context/RealtidsContext';
 import { useLoggaRefresh } from '../components/LoggaRefresh';
 import MånadsKalender from '../components/MånadsKalender';
 import VeckoRutnät, { måndagIVeckan } from '../components/VeckoRutnät';
+import HittaErsättareModal from '../components/HittaErsättareModal';
 import { datumTillIso, formatDagDatum, veckodagsNamn } from '../utils/datumHelper';
-import { rollFärg } from '../utils/konstanter';
+import { rollFärg, frånvaroOrsakEtikett } from '../utils/konstanter';
 
 // Grupperar dagens pass per roll. Rubriken visas ALLTID för en namngiven roll, även när
 // dagen bara har en – tidigare krävdes två roller, vilket gjorde att rollen i praktiken
@@ -74,6 +75,8 @@ export default function SchemaKalenderScreen({ navigation }) {
   const [valdVecka, setValdVecka] = useState(() => måndagIVeckan(idag));
   const [pass, setPass] = useState([]);
   const [laddar, setLaddar] = useState(true);
+  // Passet företaget söker ersättare till (öppnar HittaErsättareModal).
+  const [ersättarePass, setErsättarePass] = useState(null);
 
   const hämta = useCallback(async () => {
     try {
@@ -93,7 +96,7 @@ export default function SchemaKalenderScreen({ navigation }) {
   useEffect(() => { hämta(); }, [hämta]);
   // Filtrera på 'ansokan': hämta() drar tre månaders kalenderdata, och ska inte köras om
   // för varje chattping. Samma resonemang som i MinaJobbScreen.
-  useRealtidsPing((payload) => { if (payload?.typ === 'ansokan') hämta(); });
+  useRealtidsPing((payload) => { if (payload?.typ === 'ansokan' || payload?.typ === 'pass-status') hämta(); });
 
   // Tryck på ett passkort öppnar chatten med personen direkt. Finns ingen aktiv chatt
   // (inga utbytta meddelanden) går vi till personens profil, där chatten kan startas.
@@ -118,6 +121,24 @@ export default function SchemaKalenderScreen({ navigation }) {
       console.error('Kunde inte avgöra chattstatus:', fel);
       navigation.navigate('SökanadeProfil', { sokandeId: p.personId });
     }
+  }
+
+  // Öppnar ersättarmodalen förifylld från frånvaropassets data (adress/plats följer med i
+  // kalenderpayloaden just för detta).
+  function öppnaErsättare(p) {
+    setErsättarePass({
+      schemaId: p.schemaId,
+      passId: p.passId,
+      titel: p.titel,
+      kategori: p.kategori,
+      timlon: p.timlon,
+      datum: p.datum,
+      starttid: p.starttid,
+      sluttid: p.sluttid,
+      adress: p.adress,
+      plats: p.plats,
+      obTillagg: [],
+    });
   }
 
   const passPerDatum = useMemo(() => {
@@ -272,6 +293,11 @@ export default function SchemaKalenderScreen({ navigation }) {
                         <Text style={styles.genomfördText}>Genomfört</Text>
                       </View>
                     )}
+                    {p.status === 'frånvaro' && (
+                      <View style={styles.frånvaroBricka}>
+                        <Text style={styles.frånvaroBrickaText}>Frånvaro</Text>
+                      </View>
+                    )}
                   </View>
                   <View style={styles.passRad}>
                     <Ionicons name="time-outline" size={14} color="#6b7280" accessible={false} importantForAccessibility="no" />
@@ -280,6 +306,19 @@ export default function SchemaKalenderScreen({ navigation }) {
                     <Ionicons name="chevron-forward" size={16} color="#c7ccd4" accessible={false} importantForAccessibility="no" />
                   </View>
                   {p.titel ? <Text style={styles.passTitel} numberOfLines={1}>{p.titel}</Text> : null}
+
+                  {p.status === 'frånvaro' && (
+                    <View style={styles.frånvaroFot}>
+                      <Text style={styles.frånvaroOrsakText}>
+                        {frånvaroOrsakEtikett(p.franvaroOrsak)}
+                        {p.aterstallningBegärd ? ' · vill ångra' : ''}
+                      </Text>
+                      <TouchableOpacity style={styles.ersättareKnapp} onPress={() => öppnaErsättare(p)} activeOpacity={0.7}>
+                        <Ionicons name="person-add-outline" size={14} color="#fff" />
+                        <Text style={styles.ersättareKnappText}>Hitta ersättare</Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
                 </TouchableOpacity>
               ))}
             </View>
@@ -291,6 +330,16 @@ export default function SchemaKalenderScreen({ navigation }) {
 
       <View style={{ height: 32 }} />
     </ScrollView>
+
+    <HittaErsättareModal
+      visible={!!ersättarePass}
+      onStäng={() => setErsättarePass(null)}
+      onKlar={() => {
+        setErsättarePass(null);
+        hämta();
+      }}
+      data={ersättarePass}
+    />
     </>
   );
 }
@@ -327,6 +376,12 @@ const styles = StyleSheet.create({
   passNamnTom: { color: '#9ca3af', fontStyle: 'italic' },
   genomfördBricka: { backgroundColor: '#dcfce7', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3 },
   genomfördText: { fontSize: 11, fontWeight: '700', color: '#16a34a' },
+  frånvaroBricka: { backgroundColor: '#fef3c7', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3 },
+  frånvaroBrickaText: { fontSize: 11, fontWeight: '700', color: '#b45309' },
+  frånvaroFot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 10 },
+  frånvaroOrsakText: { fontSize: 12, color: '#b45309', fontWeight: '600', flexShrink: 1 },
+  ersättareKnapp: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: '#2563eb', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8 },
+  ersättareKnappText: { fontSize: 13, color: '#fff', fontWeight: '700' },
   passRad: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   passTid: { fontSize: 14, color: '#374151' },
   passTitel: { fontSize: 13, color: '#9ca3af', marginTop: 4 },

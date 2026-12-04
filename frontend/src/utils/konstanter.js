@@ -263,3 +263,19 @@ export const UTBETALNING_SCHEMA =
 export function utbetalningstextFörInstallning(installning) {
   return installning === '25' ? UTBETALNING_SCHEMA : UTBETALNING_ENSTAKA;
 }
+
+// Frånvaroorsaker för schemapass. Värdena (ASCII-slugar) speglar FRÅNVARO_ORSAKER i
+// backend/routes/scheman.js – ändra alltid på båda ställena.
+export const FRÅNVARO_ORSAKER = [
+  { värde: 'sjuk', etikett: 'Sjuk' },
+  { värde: 'nodsituation', etikett: 'Nödsituation' },
+  { värde: 'annat', etikett: 'Annat' },
+];
+
+// Etikett för en lagrad frånvaroorsak (faller tillbaka på neutralt "Frånvaro").
+export function frånvaroOrsakEtikett(värde) {
+  return FRÅNVARO_ORSAKER.find((o) => o.värde === värde)?.etikett ?? 'Frånvaro';
+}
+
+// Statusfärg för frånvaroanmälda pass. Delas av passlistan och kalendern.
+export const FRÅNVARO_FÄRG = { bg: '#fef3c7', text: '#b45309', etikett: 'Frånvaro' };

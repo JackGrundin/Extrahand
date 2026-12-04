@@ -281,6 +281,13 @@ export const api = {
   taBortSchemaPass: (id, passId) => anrop('DELETE', `/scheman/${id}/pass/${passId}`),
   ställInSchemaPass: (id, passId, orsak) => anrop('POST', `/scheman/${id}/pass/${passId}/stall-in`, { orsak }),
   återställSchemaPass: (id, passId) => anrop('POST', `/scheman/${id}/pass/${passId}/aterstall`, {}),
+  // Frånvaro: den tilldelade personen anmäler/ångrar, företaget godkänner/nekar återställningen
+  // och kopplar en publicerad ersättarannons till passet.
+  anmälFrånvaro: (id, passId, kropp) => anrop('POST', `/scheman/${id}/pass/${passId}/franvaro`, kropp),
+  ångraFrånvaro: (id, passId) => anrop('POST', `/scheman/${id}/pass/${passId}/franvaro/angra`, {}),
+  godkännÅterställning: (id, passId) => anrop('POST', `/scheman/${id}/pass/${passId}/franvaro/godkann-aterstallning`, {}),
+  nekaÅterställning: (id, passId) => anrop('POST', `/scheman/${id}/pass/${passId}/franvaro/neka-aterstallning`, {}),
+  kopplaErsättare: (id, passId, jobbId) => anrop('PATCH', `/scheman/${id}/pass/${passId}/koppla-ersattare`, { jobb_id: jobbId }),
   ersättPersonISchema: (id, nyAnvandareId) => anrop('PATCH', `/scheman/${id}/ersatt`, { ny_anvandare_id: nyAnvandareId }),
   hoppaAvSchema: (id) => anrop('POST', `/scheman/${id}/hoppa-av`, {}),
   avbrytSchema: (id) => anrop('POST', `/scheman/${id}/avbryt`, {}),

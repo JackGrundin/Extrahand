@@ -8,7 +8,7 @@ import { useRealtidsPing } from '../context/RealtidsContext';
 import { useAttAvsluta } from '../context/AttAvslutaContext';
 import { api, felText } from '../api/klient';
 import { parsaObTillagg, beräknaObBelopp, formatDagDatum, veckodagsNamnLång, sökStängd, datumTillIso } from '../utils/datumHelper';
-import { beräknaFakturapris, ansökanStatusVisning, KROCK_ANSOKAN_TEXT, UTBETALNING_SCHEMA } from '../utils/konstanter';
+import { beräknaFakturapris, ansökanStatusVisning, KROCK_ANSOKAN_TEXT, UTBETALNING_SCHEMA, FRÅNVARO_FÄRG, frånvaroOrsakEtikett } from '../utils/konstanter';
 import { normaliseraKrav, saknadeKrav } from '../utils/behorighet';
 import BehörighetsKrav from '../components/BehörighetsKrav';
 import IntygandeRad from '../components/IntygandeRad';
@@ -16,12 +16,15 @@ import { useLoggaRefresh } from '../components/LoggaRefresh';
 import { useJobbPåslag } from '../utils/useJobbPåslag';
 import RollBrickor from '../components/RollBrickor';
 import BjudInModal from '../components/BjudInModal';
+import AnmälFrånvaroModal from '../components/AnmälFrånvaroModal';
+import HittaErsättareModal from '../components/HittaErsättareModal';
 import { haptik } from '../utils/haptik';
 
 const PASSFÄRGER = {
   planerad: { bg: '#eff6ff', text: '#2563eb', etikett: 'Planerad' },
   rapporterad: { bg: '#dcfce7', text: '#16a34a', etikett: 'Genomförd' },
   installt: { bg: '#f3f4f6', text: '#9ca3af', etikett: 'Inställd' },
+  frånvaro: FRÅNVARO_FÄRG,
 };
 
 export default function SchemaDetaljScreen({ route, navigation }) {
@@ -59,6 +62,59 @@ export default function SchemaDetaljScreen({ route, navigation }) {
   }, [schemaId]);
 
   const refresh = useLoggaRefresh(hämta);
+
+  // Frånvaroflöde: passet personen anmäler frånvaro för (modalen), passet företaget söker
+  // ersättare till (modalen), och id:t på det pass vars ångra/godkänn/neka-åtgärd pågår.
+  const [anmälPass, setAnmälPass] = useState(null);
+  const [anmälSkickar, setAnmälSkickar] = useState(false);
+  const [ersättarePass, setErsättarePass] = useState(null);
+  const [passÅtgärdId, setPassÅtgärdId] = useState(null);
+
+  async function skickaFrånvaro({ orsak, kommentar }) {
+    if (!anmälPass) return;
+    setAnmälSkickar(true);
+    try {
+      await api.anmälFrånvaro(schemaId, anmälPass.id, { orsak, kommentar });
+      haptik.lyckat();
+      setAnmälPass(null);
+      await hämta();
+    } catch (fel) {
+      haptik.fel();
+      Alert.alert('Fel', felText(fel));
+    } finally {
+      setAnmälSkickar(false);
+    }
+  }
+
+  async function kör(passId, anrop, felrubrik = 'Fel') {
+    setPassÅtgärdId(passId);
+    try {
+      await anrop();
+      haptik.lyckat();
+      await hämta();
+    } catch (fel) {
+      haptik.fel();
+      Alert.alert(felrubrik, felText(fel));
+    } finally {
+      setPassÅtgärdId(null);
+    }
+  }
+
+  function öppnaErsättare(p) {
+    setErsättarePass({
+      schemaId,
+      passId: p.id,
+      titel: schema.titel,
+      kategori: p.kategori,
+      timlon: schema.timlon,
+      datum: p.datum,
+      starttid: p.starttid,
+      sluttid: p.sluttid,
+      adress: schema.adress,
+      plats: schema.plats,
+      obTillagg: p.ob_tillagg,
+    });
+  }
 
   useFocusEffect(useCallback(() => { hämta(); }, [hämta]));
 
@@ -611,31 +667,106 @@ export default function SchemaDetaljScreen({ route, navigation }) {
         <View style={styles.passLista}>
           {(schema.pass ?? []).map(p => {
             // Ett pass med installt_at (sjukdom/frånvaro) behåller status 'planerad' men
-            // visas som inställt.
+            // visas som inställt. Frånvaroanmälda pass har status 'frånvaro'.
             const färg = p.installt_at ? PASSFÄRGER.installt : (PASSFÄRGER[p.status] ?? PASSFÄRGER.planerad);
+            const idag = datumTillIso(new Date());
+            const kanAnmälaFrånvaro = ärMitt && p.status === 'planerad' && !p.installt_at && !p.tidrapport_id && p.datum >= idag;
+            const ärFrånvaro = p.status === 'frånvaro';
+            const åtgärdLaddar = passÅtgärdId === p.id;
+            const visaÅtgärder = kanAnmälaFrånvaro || ärFrånvaro;
             return (
-              <View key={p.id} style={styles.passRad}>
-                <View style={styles.passDatumBlock}>
-                  <Text style={styles.passVeckodag}>{veckodagsNamnLång(p.datum)}</Text>
-                  <Text style={styles.passDatum}>{formatDagDatum(p.datum)}</Text>
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.passTid}>{p.starttid} – {p.sluttid}</Text>
-                  <View style={styles.passBrickor}>
-                    {p.kategori ? (
-                      <View style={styles.rollBricka}><Text style={styles.rollBrickaText}>{p.kategori}</Text></View>
-                    ) : null}
-                    {p.ob_tillagg?.length > 0 && (
-                      <View style={styles.obBricka}><Text style={styles.obBrickaText}>OB</Text></View>
-                    )}
-                    {p.rast_minuter > 0 && (
-                      <View style={styles.rastBricka}><Text style={styles.rastBrickaText}>{p.rast_minuter} min rast</Text></View>
-                    )}
+              <View key={p.id}>
+                <View style={styles.passRad}>
+                  <View style={styles.passDatumBlock}>
+                    <Text style={styles.passVeckodag}>{veckodagsNamnLång(p.datum)}</Text>
+                    <Text style={styles.passDatum}>{formatDagDatum(p.datum)}</Text>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.passTid}>{p.starttid} – {p.sluttid}</Text>
+                    <View style={styles.passBrickor}>
+                      {p.kategori ? (
+                        <View style={styles.rollBricka}><Text style={styles.rollBrickaText}>{p.kategori}</Text></View>
+                      ) : null}
+                      {p.ob_tillagg?.length > 0 && (
+                        <View style={styles.obBricka}><Text style={styles.obBrickaText}>OB</Text></View>
+                      )}
+                      {p.rast_minuter > 0 && (
+                        <View style={styles.rastBricka}><Text style={styles.rastBrickaText}>{p.rast_minuter} min rast</Text></View>
+                      )}
+                    </View>
+                  </View>
+                  <View style={[styles.statusBricka, { backgroundColor: färg.bg }]}>
+                    <Text style={[styles.statusText, { color: färg.text }]}>{färg.etikett}</Text>
                   </View>
                 </View>
-                <View style={[styles.statusBricka, { backgroundColor: färg.bg }]}>
-                  <Text style={[styles.statusText, { color: färg.text }]}>{färg.etikett}</Text>
-                </View>
+
+                {visaÅtgärder && (
+                  <View style={styles.passÅtgärder}>
+                    {/* Privatpersonen: anmäl frånvaro på ett kommande pass. */}
+                    {kanAnmälaFrånvaro && (
+                      <TouchableOpacity style={styles.frånvaroKnapp} onPress={() => setAnmälPass(p)} disabled={åtgärdLaddar}>
+                        <Ionicons name="alert-circle-outline" size={16} color="#b45309" />
+                        <Text style={styles.frånvaroKnappText}>Anmäl frånvaro</Text>
+                      </TouchableOpacity>
+                    )}
+
+                    {ärFrånvaro && (
+                      <>
+                        <Text style={styles.frånvaroInfo}>
+                          Frånvaro: {frånvaroOrsakEtikett(p.franvaro_orsak)}
+                          {p.franvaro_kommentar ? ` · ${p.franvaro_kommentar}` : ''}
+                        </Text>
+
+                        {/* Personens vy: ångra frånvaron (kräver företagets godkännande). */}
+                        {ärMitt && (
+                          p.aterstallning_begard_at ? (
+                            <Text style={styles.frånvaroVäntar}>Väntar på företagets godkännande</Text>
+                          ) : (
+                            <TouchableOpacity
+                              style={styles.sekundärKnapp}
+                              onPress={() => kör(p.id, () => api.ångraFrånvaro(schemaId, p.id))}
+                              disabled={åtgärdLaddar}
+                            >
+                              {åtgärdLaddar ? <ActivityIndicator color="#2563eb" /> : <Text style={styles.sekundärKnappText}>Ångra frånvaro</Text>}
+                            </TouchableOpacity>
+                          )
+                        )}
+
+                        {/* Företagets vy: hitta ersättare + hantera en ångra-begäran. */}
+                        {ärFöretag && (
+                          <>
+                            <TouchableOpacity style={styles.primärKnapp} onPress={() => öppnaErsättare(p)} disabled={åtgärdLaddar}>
+                              <Ionicons name="person-add-outline" size={16} color="#fff" />
+                              <Text style={styles.primärKnappText}>Hitta ersättare</Text>
+                            </TouchableOpacity>
+
+                            {p.aterstallning_begard_at && (
+                              <>
+                                <Text style={styles.frånvaroInfo}>Personen vill ångra sin frånvaro.</Text>
+                                <View style={styles.åtgärdRad}>
+                                  <TouchableOpacity
+                                    style={styles.sekundärKnapp}
+                                    onPress={() => kör(p.id, () => api.godkännÅterställning(schemaId, p.id), 'Kan inte godkänna')}
+                                    disabled={åtgärdLaddar}
+                                  >
+                                    {åtgärdLaddar ? <ActivityIndicator color="#2563eb" /> : <Text style={styles.sekundärKnappText}>Godkänn återställning</Text>}
+                                  </TouchableOpacity>
+                                  <TouchableOpacity
+                                    style={styles.nekaKnapp}
+                                    onPress={() => kör(p.id, () => api.nekaÅterställning(schemaId, p.id))}
+                                    disabled={åtgärdLaddar}
+                                  >
+                                    <Text style={styles.nekaKnappText}>Neka</Text>
+                                  </TouchableOpacity>
+                                </View>
+                              </>
+                            )}
+                          </>
+                        )}
+                      </>
+                    )}
+                  </View>
+                )}
               </View>
             );
           })}
@@ -728,6 +859,25 @@ export default function SchemaDetaljScreen({ route, navigation }) {
         id={schemaId}
         onÄndrad={hämta}
       />
+
+      <AnmälFrånvaroModal
+        visible={!!anmälPass}
+        onStäng={() => setAnmälPass(null)}
+        onSkicka={skickaFrånvaro}
+        skickar={anmälSkickar}
+        passText={anmälPass ? `${veckodagsNamnLång(anmälPass.datum)} ${formatDagDatum(anmälPass.datum)} · ${anmälPass.starttid}–${anmälPass.sluttid}` : ''}
+      />
+
+      <HittaErsättareModal
+        visible={!!ersättarePass}
+        onStäng={() => setErsättarePass(null)}
+        onKlar={() => {
+          setErsättarePass(null);
+          Alert.alert('Publicerat', 'Ersättarannonsen har publicerats.');
+          hämta();
+        }}
+        data={ersättarePass}
+      />
     </>
   );
 }
@@ -810,6 +960,20 @@ const styles = StyleSheet.create({
   avdragEnhet: { fontSize: 12, fontWeight: '500', color: '#9ca3af' },
   statusBricka: { borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3 },
   statusText: { fontSize: 12, fontWeight: '700' },
+
+  // Frånvaroåtgärder under en passrad.
+  passÅtgärder: { paddingHorizontal: 12, paddingBottom: 12, gap: 8, borderBottomWidth: 1, borderBottomColor: '#f3f4f6' },
+  frånvaroInfo: { fontSize: 13, color: '#6b7280' },
+  frånvaroVäntar: { fontSize: 13, color: '#b45309', fontStyle: 'italic' },
+  frånvaroKnapp: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderWidth: 1, borderColor: '#fed7aa', backgroundColor: '#fff7ed', borderRadius: 10, paddingVertical: 10 },
+  frånvaroKnappText: { fontSize: 14, color: '#b45309', fontWeight: '700' },
+  primärKnapp: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: '#2563eb', borderRadius: 10, paddingVertical: 11 },
+  primärKnappText: { fontSize: 14, color: '#fff', fontWeight: '700' },
+  sekundärKnapp: { flex: 1, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#2563eb', borderRadius: 10, paddingVertical: 10 },
+  sekundärKnappText: { fontSize: 14, color: '#2563eb', fontWeight: '700' },
+  åtgärdRad: { flexDirection: 'row', gap: 8 },
+  nekaKnapp: { flex: 1, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#d1d5db', borderRadius: 10, paddingVertical: 10 },
+  nekaKnappText: { fontSize: 14, color: '#6b7280', fontWeight: '700' },
 
   sökandeKort: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#fafafa', borderRadius: 12, padding: 12, marginBottom: 8, borderWidth: 1, borderColor: '#e5e7eb' },
   sökandeNamn: { fontSize: 15, fontWeight: '600', color: '#1a1a1a' },
