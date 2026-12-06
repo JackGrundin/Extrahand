@@ -31,7 +31,7 @@ function läsHoppade() {
 }
 
 export default function BetygsModal() {
-  const { inloggad, användare } = useAuth();
+  const { användare, laddar } = useAuth();
   const ärFöretag = användare?.typ === 'företag';
 
   const [kö, setKö] = useState([]);
@@ -49,10 +49,30 @@ export default function BetygsModal() {
 
   const aktuell = kö[0] ?? null;
 
+  // Självläkande skip-lista: behåll bara id:n som FORTFARANDE är väntande enligt servern.
+  // Ett medvetet överhoppat men ännu väntande pass stannar kvar (permanent skip), medan
+  // döda id:n (redan betygsatta, utgångna) prunas så listan aldrig växer obegränsat eller
+  // blockerar ett nytt väntande betyg. Anropas BARA efter en lyckad hämtning.
+  const prunaSkipLista = useCallback((väntande) => {
+    if (hoppadeRef.current == null) return;
+    const väntandeIds = new Set(
+      (Array.isArray(väntande) ? väntande : []).map((p) => String(p.ansokanId))
+    );
+    const giltiga = new Set([...hoppadeRef.current].filter((id) => väntandeIds.has(id)));
+    if (giltiga.size === hoppadeRef.current.size) return;
+    hoppadeRef.current = giltiga;
+    try {
+      window.localStorage.setItem(NYCKEL, JSON.stringify([...giltiga]));
+    } catch {}
+  }, []);
+
   const kollaBetyg = useCallback(async () => {
-    if (!inloggad || hoppadeRef.current == null) return;
+    // Vänta tills auth faktiskt rest sig (hela användar-objektet + laddar=false) och
+    // skip-listan är inläst – speglar appens BetygsContext-gate.
+    if (!användare || laddar || hoppadeRef.current == null) return;
     try {
       const väntande = await api.väntandeBetyg();
+      prunaSkipLista(väntande);
       const kvar = (Array.isArray(väntande) ? väntande : []).filter(
         (p) => !hoppadeRef.current.has(String(p.ansokanId))
       );
@@ -62,17 +82,17 @@ export default function BetygsModal() {
       // Tyst: prompten är en påminnelse, inte något användaren bad om. Ett nätverksfel här
       // ska inte ge en felruta mitt i något annat.
     }
-  }, [inloggad]);
+  }, [användare?.id, laddar, prunaSkipLista]);
 
   // Kör vid inloggning; nollställ kön vid utloggning.
   useEffect(() => {
-    if (!inloggad) {
+    if (!användare) {
       setKö([]);
       setVisas(false);
       return;
     }
     kollaBetyg();
-  }, [inloggad, kollaBetyg]);
+  }, [användare?.id, laddar, kollaBetyg]);
 
   // Realtid: 'tidrapport' = motparten godkände just rapporten, 'betyg' = någon betygsatte oss
   // (uppdraget kan vara avslutat i den andra änden). Övriga pingar är ovidkommande.
@@ -84,7 +104,7 @@ export default function BetygsModal() {
   // event i stället för att navigera: ett uttryckligt tryck ska slå igenom en tidigare
   // "Hoppa över" (som annars gör att posten ligger kvar i inkorgen men prompten filtreras bort).
   const visaBetygFör = useCallback(async (ansokanId) => {
-    if (!inloggad || ansokanId == null || hoppadeRef.current == null) return;
+    if (!användare || ansokanId == null || hoppadeRef.current == null) return;
     const id = String(ansokanId);
     if (hoppadeRef.current.has(id)) {
       const ny = new Set(hoppadeRef.current);
@@ -96,6 +116,7 @@ export default function BetygsModal() {
     }
     try {
       const väntande = await api.väntandeBetyg();
+      prunaSkipLista(väntande);
       const alla = (Array.isArray(väntande) ? väntande : []).filter(
         (p) => !hoppadeRef.current.has(String(p.ansokanId))
       );
@@ -109,7 +130,7 @@ export default function BetygsModal() {
     } catch {
       // Tyst, samma resonemang som kollaBetyg.
     }
-  }, [inloggad]);
+  }, [användare?.id, prunaSkipLista]);
 
   useEffect(() => {
     function hanterare(e) {
