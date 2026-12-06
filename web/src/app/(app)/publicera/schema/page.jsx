@@ -534,7 +534,7 @@ export default function PubliceraSchema() {
                             </div>
                             <div className="flex flex-col gap-1.5">
                               <label className="text-[13px] font-semibold text-text-dämpad">Rast (min)</label>
-                              <input type="number" min="0" value={p.rast_minuter ?? 0} onChange={(e) => uppdateraPass(p.id, 'rast_minuter', Number(e.target.value))} className="w-full rounded-sm border border-kant bg-yta-dämpad px-3.5 py-3 text-[15px] text-text outline-none focus:border-primär focus:bg-yta" />
+                              <input type="number" min="0" value={p.rast_minuter || ''} placeholder="t.ex. 30" onChange={(e) => uppdateraPass(p.id, 'rast_minuter', Number(e.target.value))} className="w-full rounded-sm border border-kant bg-yta-dämpad px-3.5 py-3 text-[15px] text-text outline-none focus:border-primär focus:bg-yta" />
                             </div>
                           </div>
                           <div className="mt-3">
