@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { View, Text, SectionList, FlatList, TouchableOpacity, StyleSheet, TextInput, Alert } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
@@ -52,12 +52,29 @@ function statusEtikett(p, ärFöretag) {
   return 'Aktiv konversation';
 }
 
+// Kompakt periodrad för en schemainbjudan: "15 jan – 28 feb · 14 pass". Dag + förkortat
+// månadsnamn; år visas bara när start och slut ligger i olika år. Ett enda pass → ett datum.
+function formatPeriod(start, slut, antalPass) {
+  if (!start) return null;
+  const d1 = new Date(start + 'T12:00:00');
+  const d2 = slut ? new Date(slut + 'T12:00:00') : d1;
+  const olikaÅr = d1.getFullYear() !== d2.getFullYear();
+  const fmt = (d) =>
+    d.toLocaleDateString('sv-SE', { day: 'numeric', month: 'short', ...(olikaÅr ? { year: 'numeric' } : {}) });
+  const passText = `${antalPass || 1} pass`;
+  return d1.getTime() === d2.getTime() ? `${fmt(d1)} · ${passText}` : `${fmt(d1)} – ${fmt(d2)} · ${passText}`;
+}
+
 // Kort för en inkommen inbjudan (länk/mejl) i Förfrågningar-fliken. Acceptera skapar +
 // godkänner ansökan direkt via inbjudans id (klartext-token finns inte i appen).
 function InbjudanKort({ inbjudan, onAccepterad }) {
   const [sparar, setSparar] = useState(false);
+  const ärSchema = inbjudan.typ === 'schema';
   const datum = inbjudan.datum
     ? new Date(inbjudan.datum + 'T12:00:00').toLocaleDateString('sv-SE', { weekday: 'long', day: 'numeric', month: 'long' })
+    : null;
+  const period = ärSchema
+    ? formatPeriod(inbjudan.datum || inbjudan.passdatum?.[0], inbjudan.passdatum?.[inbjudan.passdatum.length - 1], inbjudan.antalPass)
     : null;
 
   async function acceptera() {
@@ -85,28 +102,9 @@ function InbjudanKort({ inbjudan, onAccepterad }) {
       </View>
       {inbjudan.titel ? <View style={styles.förfråganRad}><Text style={styles.förfråganEtikett}>{inbjudan.typ === 'schema' ? 'Schema' : 'Pass'}</Text><Text style={styles.förfråganVärde}>{inbjudan.titel}</Text></View> : null}
       {inbjudan.företagNamn ? <View style={styles.förfråganRad}><Text style={styles.förfråganEtikett}>Företag</Text><Text style={styles.förfråganVärde}>{inbjudan.företagNamn}</Text></View> : null}
-      {datum ? <View style={styles.förfråganRad}><Text style={styles.förfråganEtikett}>{inbjudan.typ === 'schema' ? 'Start' : 'Datum'}</Text><Text style={styles.förfråganVärde}>{datum}</Text></View> : null}
-      {inbjudan.typ === 'schema' && inbjudan.antalPass > 0 && (
-        <View style={styles.förfråganRad}>
-          <Text style={styles.förfråganEtikett}>Antal pass</Text>
-          <Text style={styles.förfråganVärde}>{inbjudan.antalPass} pass</Text>
-        </View>
-      )}
-      {inbjudan.typ === 'schema' && inbjudan.passdatum?.length > 0 && (
-        <View style={styles.passdatumSektion}>
-          <Text style={styles.förfråganEtikett}>Passdatum</Text>
-          <View style={styles.passdatumLista}>
-            {inbjudan.passdatum.slice(0, 5).map((d, idx) => (
-              <Text key={idx} style={styles.passdatumRad}>
-                {new Date(d + 'T12:00:00').toLocaleDateString('sv-SE', { weekday: 'short', day: 'numeric', month: 'short' })}
-              </Text>
-            ))}
-            {inbjudan.passdatum.length > 5 && (
-              <Text style={styles.passdatumFler}>+ {inbjudan.passdatum.length - 5} till…</Text>
-            )}
-          </View>
-        </View>
-      )}
+      {ärSchema
+        ? (period ? <View style={styles.förfråganRad}><Text style={styles.förfråganEtikett}>Period</Text><Text style={styles.förfråganVärde}>{period}</Text></View> : null)
+        : (datum ? <View style={styles.förfråganRad}><Text style={styles.förfråganEtikett}>Datum</Text><Text style={styles.förfråganVärde}>{datum}</Text></View> : null)}
       {inbjudan.timlon != null ? <View style={styles.förfråganRad}><Text style={styles.förfråganEtikett}>Timlön</Text><Text style={styles.förfråganVärde}>{Number(inbjudan.timlon).toLocaleString('sv-SE')} kr/tim</Text></View> : null}
       <TouchableOpacity style={[styles.acceptKnapp, sparar && { opacity: 0.5 }]} onPress={acceptera} disabled={sparar}>
         <Text style={styles.acceptKnappText}>Acceptera förfrågan</Text>
@@ -115,7 +113,7 @@ function InbjudanKort({ inbjudan, onAccepterad }) {
   );
 }
 
-export default function ChattListaScreen({ navigation }) {
+export default function ChattListaScreen({ navigation, route }) {
   const { användare } = useAuth();
   const { uppdateraOlästa, olästaIds } = useNotifikationer();
   const ärFöretag = användare?.typ === 'företag';
@@ -123,7 +121,13 @@ export default function ChattListaScreen({ navigation }) {
   const [poster, setPoster] = useState([]);
   const [inbjudningar, setInbjudningar] = useState([]);
   const [jobbförfrågningar, setJobbförfrågningar] = useState([]);
-  const [flik, setFlik] = useState('konversationer');
+  // Förfrågningar-fliken kan öppnas direkt från inkorgen via route-param flik='forfragningar'.
+  const [flik, setFlik] = useState(route?.params?.flik === 'forfragningar' ? 'forfragningar' : 'konversationer');
+
+  // Synka om inkorgen navigerar hit igen med en annan flik medan skärmen redan är monterad.
+  useEffect(() => {
+    if (route?.params?.flik === 'forfragningar') setFlik('forfragningar');
+  }, [route?.params?.flik]);
   const [laddar, setLaddar] = useState(true);
   const [söktext, setSöktext] = useState('');
 
@@ -382,10 +386,6 @@ const styles = StyleSheet.create({
   förfråganBricka: { backgroundColor: '#eff6ff', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3 },
   förfråganBrickaText: { fontSize: 12, fontWeight: '700', color: '#2563eb' },
   förfråganRad: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 },
-  passdatumSektion: { marginTop: 8 },
-  passdatumLista: { marginTop: 4, gap: 2 },
-  passdatumRad: { fontSize: 13, color: '#1a1a1a', paddingVertical: 1 },
-  passdatumFler: { fontSize: 13, color: '#6b7280', fontStyle: 'italic', paddingTop: 2 },
   förfråganEtikett: { fontSize: 14, color: '#6b7280' },
   förfråganVärde: { fontSize: 14, fontWeight: '600', color: '#1a1a1a', flexShrink: 1, textAlign: 'right', marginLeft: 12 },
   acceptKnapp: { backgroundColor: '#16a34a', borderRadius: 8, paddingVertical: 11, alignItems: 'center', marginTop: 4 },

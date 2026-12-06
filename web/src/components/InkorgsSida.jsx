@@ -111,13 +111,14 @@ function länkFör(post, ärFöretag) {
       if (post.schemaId) return `/annonser/schema/${post.schemaId}`;
       return post.jobbId ? `/annonser/jobb/${post.jobbId}/ansokningar` : null;
     case 'schema_inbjudan':
-      return post.schemaId ? `/schema/${post.schemaId}` : null;
+      // Schemainbjudan löses in på Förfrågningar-fliken (Acceptera/Avböj), inte på schemats
+      // ansökningsvy – inbjudningar går bara till privatpersoner, som chattar på /chatt.
+      return '/chatt?flik=forfragningar';
     case 'jobb_inbjudan':
       return post.jobbId ? `/jobb/${post.jobbId}` : null;
     case 'jobbforfragan':
-      // Privatpersonens jobbförfrågan-/chattvy finns ännu inte på webben – posten visas
-      // som informationsrad utan navigering (öppna() gör inget när vägen är null).
-      return null;
+      // Jobbförfrågan hanteras av JobbförfråganKort på Förfrågningar-fliken i /chatt.
+      return '/chatt?flik=forfragningar';
     case 'avtal':
       return '/min-profil';
     default:

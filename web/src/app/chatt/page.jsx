@@ -43,6 +43,20 @@ function formatDatum(datum) {
   });
 }
 
+// Kompakt periodrad för en schemainbjudan: "15 jan – 28 feb · 14 pass". Dag + förkortat
+// månadsnamn; år visas bara när start och slut ligger i olika år. Ett enda pass → ett datum.
+function formatPeriod(start, slut, antalPass) {
+  if (!start) return null;
+  const d1 = new Date(`${start}T12:00:00`);
+  const d2 = slut ? new Date(`${slut}T12:00:00`) : d1;
+  const olikaÅr = d1.getFullYear() !== d2.getFullYear();
+  const fmt = (d) =>
+    d.toLocaleDateString('sv-SE', { day: 'numeric', month: 'short', ...(olikaÅr ? { year: 'numeric' } : {}) });
+  const passText = `${antalPass || 1} pass`;
+  const sammaDag = d1.getTime() === d2.getTime();
+  return sammaDag ? `${fmt(d1)} · ${passText}` : `${fmt(d1)} – ${fmt(d2)} · ${passText}`;
+}
+
 // Backend saknar läs-status för förfrågningar, så "ny" härleds klient-sidigt: en förfrågan
 // är ny om den kom efter att Förfrågningar-fliken senast öppnades. Tidpunkten lagras i
 // localStorage och seedas till nu vid första besöket (ingen retroaktiv flagga), precis som
@@ -127,11 +141,26 @@ function InbjudanKort({ inbjudan, onAccepterad, onBorttagen }) {
             <dd className="font-semibold text-text">{inbjudan.företagNamn}</dd>
           </div>
         )}
-        {inbjudan.datum && (
-          <div className="flex justify-between gap-3">
-            <dt className="text-text-dämpad">{inbjudan.typ === 'schema' ? 'Start' : 'Datum'}</dt>
-            <dd className="font-semibold text-text">{formatDatum(inbjudan.datum)}</dd>
-          </div>
+        {inbjudan.typ === 'schema' ? (
+          (inbjudan.datum || inbjudan.passdatum?.length > 0) && (
+            <div className="flex justify-between gap-3">
+              <dt className="text-text-dämpad">Period</dt>
+              <dd className="font-semibold text-text">
+                {formatPeriod(
+                  inbjudan.datum || inbjudan.passdatum?.[0],
+                  inbjudan.passdatum?.[inbjudan.passdatum.length - 1],
+                  inbjudan.antalPass,
+                )}
+              </dd>
+            </div>
+          )
+        ) : (
+          inbjudan.datum && (
+            <div className="flex justify-between gap-3">
+              <dt className="text-text-dämpad">Datum</dt>
+              <dd className="font-semibold text-text">{formatDatum(inbjudan.datum)}</dd>
+            </div>
+          )
         )}
         {inbjudan.timlon != null && (
           <div className="flex justify-between gap-3">
@@ -175,6 +204,14 @@ export default function ChattInkorg() {
   const [fel, setFel] = useState('');
   const [avtalVäntar, setAvtalVäntar] = useState(false); // accepterad men avtal ej godkänt
   const [förfråganSedd, setFörfråganSedd] = useState(() => läsFörfråganSedd());
+
+  // Öppnas Förfrågningar-fliken via ?flik=forfragningar (t.ex. från inkorgen)? Läses client-
+  // sidigt ur window.location.search – samma konvention som ?next= (ingen useSearchParams/Suspense).
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const flikParam = new URLSearchParams(window.location.search).get('flik');
+    if (flikParam === 'forfragningar') setFlik('forfragningar');
+  }, []);
 
   useEffect(() => {
     if (authLaddar) return;

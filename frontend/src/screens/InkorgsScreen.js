@@ -105,7 +105,9 @@ export default function InkorgsScreen({ navigation }) {
         else if (post.jobbId != null) navigation.navigate('JobbAnsokningar', { jobbId: post.jobbId, titel: post.titel });
         break;
       case 'schema_inbjudan':
-        if (post.schemaId != null) navigation.navigate('SchemaDetalj', { schemaId: post.schemaId });
+        // Schemainbjudan löses in på Förfrågningar-fliken (Acceptera/Avböj), inte på schemats
+        // ansökningsvy. ChattTab är tab-screenen för ChattNavigator (samma väg som ChatKnapp).
+        navigation.getParent()?.navigate('ChattTab', { screen: 'ChattLista', params: { flik: 'forfragningar' } });
         break;
       case 'jobbforfragan':
         // Inget jobb finns ännu (skapas vid accept) – öppna chatten med företaget, där
