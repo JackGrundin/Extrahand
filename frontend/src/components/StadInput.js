@@ -11,8 +11,9 @@ export function ärGiltigStad(värde) {
 }
 
 // Förberäknas en gång i stället för per tangenttryckning – listan är ~1400 orter och
-// normalisera() gör en NFD-normalisering per post.
-const NORMALISERADE = SVENSKA_ORTER.map(ort => [normalisera(ort), ort]);
+// normalisera() gör en NFD-normalisering per post. Tredje fältet är det locale-gemena
+// namnet, använt för att ranka literala å/ä/ö-prefixträffar först.
+const NORMALISERADE = SVENSKA_ORTER.map(ort => [normalisera(ort), ort, ort.toLocaleLowerCase('sv')]);
 
 // Återanvändbart sökfält för städer med autocomplete som tvingar val från listan
 export default function StadInput({
@@ -44,11 +45,19 @@ export default function StadInput({
     onÄndra(text);
     if (text.trim().length >= 1) {
       const sökterm = normalisera(text.trim());
+      const råSökterm = text.trim().toLocaleLowerCase('sv');
       const träffar = NORMALISERADE
         .filter(([normaliserad]) => normaliserad.startsWith(sökterm))
-        // Exakt träff först (före .slice) så att en kort ort som "Vä" inte begravs av de
-        // 45 orterna på "va" och klipps bort – då skulle den aldrig gå att välja.
-        .sort((a, b) => (b[0] === sökterm) - (a[0] === sökterm))
+        .sort((a, b) => {
+          // Exakt (accent-vikt) träff först (före .slice) så att en kort ort som "Vä" inte
+          // begravs av de 45 orterna på "va" och klipps bort – då skulle den aldrig gå att välja.
+          const exakt = (b[0] === sökterm) - (a[0] === sökterm);
+          if (exakt) return exakt;
+          // Sedan: literal å/ä/ö-prefixträff före ren accent-vikt träff, så "å" visar
+          // Åre/Åmål före a-städerna och de inte klipps bort av .slice(0, 8). "malmo" hittar
+          // ändå Malmö – den ligger kvar i den filtrerade mängden, bara rankad efter.
+          return b[2].startsWith(råSökterm) - a[2].startsWith(råSökterm);
+        })
         .slice(0, 8)
         .map(([, ort]) => ort);
       setFörslag(träffar);

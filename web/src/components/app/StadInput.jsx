@@ -11,8 +11,9 @@ import { SVENSKA_ORTER } from '@/utils/svenskaOrter';
 import { normalisera } from '@/utils/konstanter';
 
 // Förberäknad normaliserad lista (som appen) så filtreringen inte normaliserar om allt
-// vid varje tangenttryck.
-const NORMALISERADE = SVENSKA_ORTER.map((ort) => [normalisera(ort), ort]);
+// vid varje tangenttryck. Tredje fältet är det locale-gemena namnet, använt för att ranka
+// literala å/ä/ö-prefixträffar först.
+const NORMALISERADE = SVENSKA_ORTER.map((ort) => [normalisera(ort), ort, ort.toLocaleLowerCase('sv')]);
 
 export default function StadInput({ etikett = 'Stad', värde, onVälj, fel, placeholder = 't.ex. Stockholm' }) {
   const [öppen, setÖppen] = useState(false);
@@ -22,13 +23,21 @@ export default function StadInput({ etikett = 'Stad', värde, onVälj, fel, plac
   const förslag = useMemo(() => {
     const q = normalisera(värde);
     if (!q) return [];
+    const råQ = (värde ?? '').trim().toLocaleLowerCase('sv');
     // Ingen exakt-träff-vakt: appens StadInput visar orten även när hela namnet skrivits,
     // så att man ser och kan klicka "Åre" i stället för en tom lista. Döljs i stället när
     // man valt ett förslag (setÖppen(false) i välj) eller lämnar fältet (fokus/blur).
-    // Exakt träff först (före .slice) så att en kort ort som "Vä" inte begravs av de
-    // 45 orterna på "va" och klipps bort – då skulle den aldrig gå att välja.
     return NORMALISERADE.filter(([n]) => n.startsWith(q))
-      .sort((a, b) => (b[0] === q) - (a[0] === q))
+      .sort((a, b) => {
+        // Exakt (accent-vikt) träff först (före .slice) så att en kort ort som "Vä" inte
+        // begravs av de 45 orterna på "va" och klipps bort – då skulle den aldrig gå att välja.
+        const exakt = (b[0] === q) - (a[0] === q);
+        if (exakt) return exakt;
+        // Sedan: literal å/ä/ö-prefixträff före ren accent-vikt träff, så "å" visar
+        // Åre/Åmål före a-städerna och de inte klipps bort av .slice(0, 8). "malmo" hittar
+        // ändå Malmö – den ligger kvar i den filtrerade mängden, bara rankad efter.
+        return b[2].startsWith(råQ) - a[2].startsWith(råQ);
+      })
       .slice(0, 8)
       .map(([, ort]) => ort);
   }, [värde]);
