@@ -130,6 +130,19 @@ export default function VeckoRutnät({ pass, valdVecka, onBytVecka }) {
     return (pass || []).filter((p) => p.datum && iVeckan.has(p.datum));
   }, [pass, veckodagar]);
 
+  // Unika roller i veckan (vanligast först) för färgförklaringen. Speglar rollerIMånaden
+  // i kalender/page.jsx – samma sortering, men ur veckans pass.
+  const rollerIVeckan = useMemo(() => {
+    const antal = {};
+    for (const p of veckansPass) {
+      if (!p.kategori) continue;
+      antal[p.kategori] = (antal[p.kategori] || 0) + 1;
+    }
+    return Object.entries(antal)
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'sv'))
+      .map(([namn, n]) => ({ namn, antal: n, färg: rollFärg(namn) }));
+  }, [veckansPass]);
+
   // En rad per bemannad person, med passen grupperade per datum. Sorterade på namn.
   const personRader = useMemo(() => {
     const karta = new Map();
@@ -219,6 +232,19 @@ export default function VeckoRutnät({ pass, valdVecka, onBytVecka }) {
           {väntande} {väntande === 1 ? 'öppet pass' : 'öppna pass'}
         </span>
       </div>
+
+      {/* Färgförklaring: roll → färg. Utan den säger passblockens färger ingenting, och
+          färgen får aldrig vara enda signalen. */}
+      {rollerIVeckan.length > 0 && (
+        <div className="mb-4 flex flex-wrap gap-x-4 gap-y-2">
+          {rollerIVeckan.map((r) => (
+            <span key={r.namn} className="flex items-center gap-1.5 text-[13px] text-text-dämpad">
+              <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: r.färg }} />
+              {r.namn} <span className="text-text-svag">({r.antal})</span>
+            </span>
+          ))}
+        </div>
+      )}
 
       {/* Rutnät */}
       <div className="overflow-x-auto rounded-lg border border-kant">

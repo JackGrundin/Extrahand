@@ -131,6 +131,19 @@ export default function VeckoRutnät({ pass, valdVecka, onBytVecka, onTryckPass,
     return (pass || []).filter((p) => p.datum && iVeckan.has(p.datum));
   }, [pass, veckodagar]);
 
+  // Unika roller i veckan (vanligast först) för färgförklaringen. Speglar rollerIMånaden
+  // i SchemaKalenderScreen – samma sortering, men ur veckans pass.
+  const rollerIVeckan = useMemo(() => {
+    const antal = {};
+    for (const p of veckansPass) {
+      if (!p.kategori) continue;
+      antal[p.kategori] = (antal[p.kategori] || 0) + 1;
+    }
+    return Object.entries(antal)
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'sv'))
+      .map(([namn, n]) => ({ namn, antal: n, färg: rollFärg(namn) }));
+  }, [veckansPass]);
+
   // En rad per bemannad person, med passen grupperade per datum. Sorterade på namn.
   const personRader = useMemo(() => {
     const karta = new Map();
@@ -267,6 +280,20 @@ export default function VeckoRutnät({ pass, valdVecka, onBytVecka, onTryckPass,
         </View>
       </View>
 
+      {/* Färgförklaring: roll → färg. Utan den säger passblockens färger ingenting, och
+          färgen får aldrig vara enda signalen. */}
+      {rollerIVeckan.length > 0 && (
+        <View style={styles.förklaring}>
+          {rollerIVeckan.map((r) => (
+            <View key={r.namn} style={styles.förklaringPost}>
+              <View style={[styles.förklaringPrick, { backgroundColor: r.färg }]} />
+              <Text style={styles.förklaringText}>{r.namn}</Text>
+              <Text style={styles.förklaringAntal}>{r.antal}</Text>
+            </View>
+          ))}
+        </View>
+      )}
+
       {tomVecka ? (
         <Text style={styles.tomText}>Inga pass den här veckan.</Text>
       ) : (
@@ -381,6 +408,12 @@ const styles = StyleSheet.create({
   chipGrönText: { fontSize: 13, fontWeight: '700', color: '#16a34a' },
   chipGul: { backgroundColor: '#fef9c3' },
   chipGulText: { fontSize: 13, fontWeight: '700', color: '#a16207' },
+
+  förklaring: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, paddingHorizontal: 16, paddingBottom: 12 },
+  förklaringPost: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  förklaringPrick: { width: 8, height: 8, borderRadius: 4 },
+  förklaringText: { fontSize: 12, color: '#374151', fontWeight: '600' },
+  förklaringAntal: { fontSize: 11, color: '#9ca3af' },
 
   tomText: { fontSize: 14, color: '#9ca3af', fontStyle: 'italic', paddingHorizontal: 16, paddingVertical: 24, textAlign: 'center' },
 
