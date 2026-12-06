@@ -2,7 +2,9 @@
 
 // Stadsfält med autocomplete mot SVENSKA_ORTER. Staden MÅSTE väljas ur listan (fri text
 // splittrar stadsmatchningen i backend så att jobbnotiser missar folk). Sök är accent-
-// okänslig via normalisera() så "malmo" hittar "Malmö". Speglar appens StadInput.
+// okänslig via normalisera() så "malmo" hittar "Malmö", och matchar på PREFIX (startsWith)
+// precis som appens StadInput – annars begravs kortnamnade orter som "Åre" av delsträngs-
+// träffar och klipps bort av .slice(0, 8). Speglar appens StadInput.
 import { useMemo, useRef, useState } from 'react';
 import FältFel from '@/components/ui/FältFel';
 import { SVENSKA_ORTER } from '@/utils/svenskaOrter';
@@ -20,9 +22,10 @@ export default function StadInput({ etikett = 'Stad', värde, onVälj, fel, plac
   const förslag = useMemo(() => {
     const q = normalisera(värde);
     if (!q) return [];
-    // Exakt träff behöver inga förslag – staden är redan vald.
-    if (NORMALISERADE.some(([n]) => n === q)) return [];
-    return NORMALISERADE.filter(([n]) => n.includes(q)).slice(0, 8).map(([, ort]) => ort);
+    // Ingen exakt-träff-vakt: appens StadInput visar orten även när hela namnet skrivits,
+    // så att man ser och kan klicka "Åre" i stället för en tom lista. Döljs i stället när
+    // man valt ett förslag (setÖppen(false) i välj) eller lämnar fältet (fokus/blur).
+    return NORMALISERADE.filter(([n]) => n.startsWith(q)).slice(0, 8).map(([, ort]) => ort);
   }, [värde]);
 
   const visaFörslag = öppen && fokus && förslag.length > 0;
