@@ -250,7 +250,27 @@ export default function TidrapportSektion({ ansökanId, schemaId, rapporter: rap
   if (fel) return <div className="mt-3"><Besked typ="fel">{fel}</Besked></div>;
   if (!rapporter.length) return null;
 
-  const flera = rapporter.length > 1;
+  // Sortera stigande på tid så den senaste hamnar sist (datan kan komma blandad från
+  // flera pass/ansökningar i den sammanslagna konversationen).
+  const sorterade = [...rapporter].sort(
+    (a, b) => new Date(a.created_at ?? a.datum) - new Date(b.created_at ?? b.datum),
+  );
+
+  // Godkända tidrapporter som inte är den senaste döljs – de är klara och klottrar annars
+  // ned ett schema med många pass. Den allra senaste rapporten visas oavsett status.
+  const senasteId = sorterade[sorterade.length - 1]?.id;
+  // Senaste rapporten per ansökan – ett bestridande som fått en nyare rapport i samma
+  // ansökan är redan åtgärdat och ska inte ligga kvar. Speglar ChattScreen + företagsvyn.
+  const senasteIAnsökan = {};
+  for (const r of sorterade) senasteIAnsökan[r.ansokan_id] = r.id; // stigande → sista vinner
+  const synliga = sorterade.filter(
+    (r) => (r.status !== 'godkänd' || r.id === senasteId)
+      && !(r.status === 'bestridd' && r.id !== senasteIAnsökan[r.ansokan_id]),
+  );
+
+  if (!synliga.length) return null;
+
+  const flera = synliga.length > 1;
 
   return (
     <div className="mt-3 border-t border-kant pt-4">
@@ -258,7 +278,7 @@ export default function TidrapportSektion({ ansökanId, schemaId, rapporter: rap
         {flera ? 'Tidrapporter' : 'Tidrapport'}
       </p>
       <div className="mt-2 flex flex-col divide-y divide-kant">
-        {rapporter.map((r) => (
+        {synliga.map((r) => (
           <div key={r.id} className="py-4 first:pt-0 last:pb-0">
             <TidrapportKort rapport={r} visaDatum={flera} />
           </div>
