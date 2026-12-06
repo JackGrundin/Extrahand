@@ -76,7 +76,7 @@ function PassKort({ pass, genomfört }) {
       {pass.foretagId ? (
         <Link
           href={`/foretag/${pass.foretagId}`}
-          className="mt-0.5 block truncate text-[14px] text-text-dämpad hover:text-primär hover:underline"
+          className="mt-0.5 inline-block max-w-full truncate text-[14px] text-text-dämpad hover:text-primär hover:underline"
         >
           {pass.foretagNamn ?? 'Okänt företag'}
         </Link>

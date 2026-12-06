@@ -278,6 +278,7 @@ export default function MinaPassScreen({ navigation }) {
                     <TouchableOpacity
                       onPress={() => navigation.navigate('FöretagsProfil', { foretagId: item.foretagId })}
                       activeOpacity={0.7}
+                      style={{ alignSelf: 'flex-start' }}
                     >
                       <Text style={styles.passForetag} numberOfLines={1}>{item.foretagNamn ?? 'Okänt företag'}</Text>
                     </TouchableOpacity>
