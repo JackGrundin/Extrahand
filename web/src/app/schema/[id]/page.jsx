@@ -12,9 +12,10 @@ import Knapp from '@/components/ui/Knapp';
 import Besked from '@/components/ui/Besked';
 import Textfält from '@/components/ui/Textfält';
 import RollBrickor from '@/components/app/RollBrickor';
+import AnmälFrånvaroModal from '@/components/app/AnmälFrånvaroModal';
 import { api, felText } from '@/lib/api';
-import { formatPeriod, formatDatumMedVeckodag } from '@/utils/datumHelper';
-import { schematypEtikett, formateraPris, KROCK_ANSOKAN_TEXT, UTBETALNING_SCHEMA } from '@/utils/konstanter';
+import { formatPeriod, formatDatumMedVeckodag, datumTillIso } from '@/utils/datumHelper';
+import { schematypEtikett, formateraPris, frånvaroOrsakEtikett, KROCK_ANSOKAN_TEXT, UTBETALNING_SCHEMA } from '@/utils/konstanter';
 import { normaliseraKrav, saknadeKrav } from '@/utils/behorighet';
 
 export default function PrivatSchemaVy() {
@@ -33,6 +34,12 @@ export default function PrivatSchemaVy() {
   const [krock, setKrock] = useState(false);
   // Privatpersonens inbjudningar – en aktiv schemainbjudan döljer "Ansök".
   const [inbjudningar, setInbjudningar] = useState([]);
+
+  // Frånvaroflöde: passet personen anmäler frånvaro för (modalen), skickastatus och id:t på
+  // det pass vars ångra-åtgärd pågår.
+  const [frånvaroPass, setFrånvaroPass] = useState(null);
+  const [anmälSkickar, setAnmälSkickar] = useState(false);
+  const [passÅtgärdId, setPassÅtgärdId] = useState(null);
 
   // Auth-gate: utloggad → inloggning med next tillbaka hit.
   useEffect(() => {
@@ -115,6 +122,36 @@ export default function PrivatSchemaVy() {
     }
   }
 
+  // Delad körhjälpare för per-pass-åtgärder (speglar appens `kör`): sätt laddning på raden,
+  // anropa, ladda om schemat och visa ev. fel.
+  async function kör(passId, anrop) {
+    setPassÅtgärdId(passId);
+    setFel('');
+    try {
+      await anrop();
+      await hämta();
+    } catch (f) {
+      setFel(felText(f));
+    } finally {
+      setPassÅtgärdId(null);
+    }
+  }
+
+  async function skickaFrånvaro({ orsak, kommentar }) {
+    if (!frånvaroPass) return;
+    setAnmälSkickar(true);
+    setFel('');
+    try {
+      await api.anmälFrånvaro(schema.id, frånvaroPass.id, { orsak, kommentar });
+      setFrånvaroPass(null);
+      await hämta();
+    } catch (f) {
+      setFel(felText(f));
+    } finally {
+      setAnmälSkickar(false);
+    }
+  }
+
   if (authLaddar || (inloggad && laddar)) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-bakgrund">
@@ -133,6 +170,9 @@ export default function PrivatSchemaVy() {
   }
 
   const period = formatPeriod((schema.pass ?? []).map((p) => p.datum).filter(Boolean));
+  // Är den inloggade den tilldelade personen? (schemat tilldelas som helhet.)
+  const ärMitt = String(schema.anvandare_id ?? '') === String(användare?.id ?? '');
+  const idag = datumTillIso(new Date());
 
   return (
     <main className="mx-auto max-w-2xl px-5 py-8">
@@ -201,19 +241,58 @@ export default function PrivatSchemaVy() {
       <section className="mt-6">
         <h2 className="mb-2 text-[17px] font-bold text-text">Pass ({schema.antalPass})</h2>
         <ul className="space-y-1">
-          {(schema.pass ?? []).map((p, i) => (
-            <li key={p.id ?? i} className="flex items-center justify-between rounded-sm border border-kant bg-yta px-4 py-2.5 text-[14px]">
-              <span className="text-text">
-                {formatDatumMedVeckodag(p.datum)}
-                {p.kategori ? ` · ${p.kategori}` : ''}
-                {p.rast_minuter > 0 ? ` · ${p.rast_minuter} min rast` : ''}
-              </span>
-              <span className="font-semibold text-text-dämpad">
-                {p.starttid}–{p.sluttid}
-                {p.status === 'installt' || p.installt_at ? ' (inställt)' : ''}
-              </span>
-            </li>
-          ))}
+          {(schema.pass ?? []).map((p, i) => {
+            const kanAnmälaFrånvaro =
+              ärMitt && p.status === 'planerad' && !p.installt_at && !p.tidrapport_id && p.datum >= idag;
+            const ärFrånvaro = p.status === 'frånvaro';
+            const åtgärdLaddar = passÅtgärdId === p.id;
+            return (
+              <li key={p.id ?? i} className="rounded-sm border border-kant bg-yta px-4 py-2.5 text-[14px]">
+                <div className="flex items-center justify-between">
+                  <span className="text-text">
+                    {formatDatumMedVeckodag(p.datum)}
+                    {p.kategori ? ` · ${p.kategori}` : ''}
+                    {p.rast_minuter > 0 ? ` · ${p.rast_minuter} min rast` : ''}
+                  </span>
+                  <span className="font-semibold text-text-dämpad">
+                    {p.starttid}–{p.sluttid}
+                    {p.status === 'installt' || p.installt_at ? ' (inställt)' : ''}
+                  </span>
+                </div>
+
+                {kanAnmälaFrånvaro && (
+                  <button
+                    type="button"
+                    onClick={() => setFrånvaroPass(p)}
+                    className="mt-1.5 text-[13px] font-semibold text-text-dämpad underline hover:text-text"
+                  >
+                    Anmäl frånvaro
+                  </button>
+                )}
+
+                {ärFrånvaro && ärMitt && (
+                  <div className="mt-1.5 text-[13px]">
+                    <p className="font-semibold text-varning-text">
+                      Frånvaro: {frånvaroOrsakEtikett(p.franvaro_orsak)}
+                      {p.franvaro_kommentar ? ` · ${p.franvaro_kommentar}` : ''}
+                    </p>
+                    {p.aterstallning_begard_at ? (
+                      <p className="mt-0.5 text-text-svag">Väntar på företagets godkännande</p>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => kör(p.id, () => api.ångraFrånvaro(schema.id, p.id))}
+                        disabled={åtgärdLaddar}
+                        className="mt-0.5 font-semibold text-primär underline hover:brightness-110 disabled:opacity-60"
+                      >
+                        {åtgärdLaddar ? 'Vänta…' : 'Ångra frånvaro'}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </li>
+            );
+          })}
         </ul>
       </section>
 
@@ -293,6 +372,14 @@ export default function PrivatSchemaVy() {
           ← Gå tillbaka
         </button>
       </div>
+
+      <AnmälFrånvaroModal
+        öppen={!!frånvaroPass}
+        onStäng={() => setFrånvaroPass(null)}
+        onSkicka={skickaFrånvaro}
+        skickar={anmälSkickar}
+        passText={frånvaroPass ? `${formatDatumMedVeckodag(frånvaroPass.datum)} · ${frånvaroPass.starttid}–${frånvaroPass.sluttid}` : ''}
+      />
     </main>
   );
 }
