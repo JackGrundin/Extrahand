@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { api } from '../api/klient';
 import { useRealtidsPing } from '../context/RealtidsContext';
 import { useInkorg } from '../context/InkorgsContext';
+import { useBetyg } from '../context/BetygsContext';
 import { useLoggaRefresh } from '../components/LoggaRefresh';
 import SkeletonLista from '../components/SkeletonKort';
 import TomtTillstånd from '../components/TomtTillstånd';
@@ -59,6 +60,7 @@ export default function InkorgsScreen({ navigation }) {
   const [poster, setPoster] = useState([]);
   const [laddar, setLaddar] = useState(true);
   const { uppdateraInkorg } = useInkorg();
+  const { visaBetygFör } = useBetyg();
 
   async function hämta() {
     try {
@@ -87,10 +89,17 @@ export default function InkorgsScreen({ navigation }) {
     switch (post.typ) {
       case 'tidrapport':
       case 'bestridande':
-      case 'betyg':
       case 'godkänd_ansökan':
         if (post.ansokanId != null) navigation.navigate('Chatt', { ansokningId: post.ansokanId });
         break;
+      case 'betyg': {
+        // Öppna betygsprompten direkt (slår igenom en tidigare "Hoppa över"). Är betyget
+        // redan satt i en annan session öppnar vi chatten så sammanhanget ändå syns.
+        if (post.ansokanId == null) break;
+        const visade = await visaBetygFör(post.ansokanId);
+        if (!visade) navigation.navigate('Chatt', { ansokningId: post.ansokanId });
+        break;
+      }
       case 'ansokningar':
         if (post.schemaId != null) navigation.navigate('SchemaDetalj', { schemaId: post.schemaId });
         else if (post.jobbId != null) navigation.navigate('JobbAnsokningar', { jobbId: post.jobbId, titel: post.titel });

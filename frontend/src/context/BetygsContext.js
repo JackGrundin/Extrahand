@@ -8,7 +8,7 @@ import BetygModal from '../components/BetygModal';
 
 const NYCKEL = 'fastgig.betyg.hoppadeOver';
 
-const BetygsContext = createContext({ kollaBetyg: () => {} });
+const BetygsContext = createContext({ kollaBetyg: () => {}, visaBetygFör: async () => false });
 
 export function useBetyg() {
   return useContext(BetygsContext);
@@ -59,6 +59,36 @@ export function BetygsProvider({ children }) {
       // ska inte ge en felruta mitt i något annat.
     }
   }, [användare, hoppadeÖver]);
+
+  // Öppnar prompten för EN specifik ansökan (inkorgens "Betygsätt"-post). Ett uttryckligt
+  // tryck ska slå igenom en tidigare "Hoppa över" – annars känns posten död: den ligger kvar
+  // i inkorgen (server-state känner inte till skippen) men kollaBetyg filtrerar bort den.
+  // Returnerar true om prompten faktiskt öppnades (false = redan betygsatt → inget att göra).
+  const visaBetygFör = useCallback(async (ansokanId) => {
+    if (!användare || ansokanId == null) return false;
+    const id = String(ansokanId);
+    if (hoppadeRef.current.has(id)) {
+      const ny = new Set(hoppadeRef.current);
+      ny.delete(id);
+      hoppadeRef.current = ny;
+      setHoppadeÖver(ny);
+      AsyncStorage.setItem(NYCKEL, JSON.stringify([...ny])).catch(() => {});
+    }
+    try {
+      const väntande = await api.väntandeBetyg();
+      const alla = (väntande || []).filter(p => !hoppadeRef.current.has(String(p.ansokanId)));
+      // Lägg den tryckta posten först så modalen öppnar just det betyget.
+      const kvar = [
+        ...alla.filter(p => String(p.ansokanId) === id),
+        ...alla.filter(p => String(p.ansokanId) !== id),
+      ];
+      setKö(kvar);
+      setVisas(kvar.length > 0);
+      return kvar.some(p => String(p.ansokanId) === id);
+    } catch {
+      return false;
+    }
+  }, [användare]);
 
   useEffect(() => {
     if (!användare) { setKö([]); setVisas(false); return; }
@@ -113,7 +143,7 @@ export function BetygsProvider({ children }) {
   }
 
   return (
-    <BetygsContext.Provider value={{ kollaBetyg }}>
+    <BetygsContext.Provider value={{ kollaBetyg, visaBetygFör }}>
       {children}
       <BetygModal
         visible={visas && !!aktuell}

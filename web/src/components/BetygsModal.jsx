@@ -80,6 +80,45 @@ export default function BetygsModal() {
     if (payload?.typ === 'tidrapport' || payload?.typ === 'betyg') kollaBetyg();
   });
 
+  // Öppnar prompten för EN specifik ansökan. Inkorgens "Betygsätt"-post dispatchar detta
+  // event i stället för att navigera: ett uttryckligt tryck ska slå igenom en tidigare
+  // "Hoppa över" (som annars gör att posten ligger kvar i inkorgen men prompten filtreras bort).
+  const visaBetygFör = useCallback(async (ansokanId) => {
+    if (!inloggad || ansokanId == null || hoppadeRef.current == null) return;
+    const id = String(ansokanId);
+    if (hoppadeRef.current.has(id)) {
+      const ny = new Set(hoppadeRef.current);
+      ny.delete(id);
+      hoppadeRef.current = ny;
+      try {
+        window.localStorage.setItem(NYCKEL, JSON.stringify([...ny]));
+      } catch {}
+    }
+    try {
+      const väntande = await api.väntandeBetyg();
+      const alla = (Array.isArray(väntande) ? väntande : []).filter(
+        (p) => !hoppadeRef.current.has(String(p.ansokanId))
+      );
+      // Lägg den tryckta posten först så modalen öppnar just det betyget.
+      const kvar = [
+        ...alla.filter((p) => String(p.ansokanId) === id),
+        ...alla.filter((p) => String(p.ansokanId) !== id),
+      ];
+      setKö(kvar);
+      setVisas(kvar.length > 0);
+    } catch {
+      // Tyst, samma resonemang som kollaBetyg.
+    }
+  }, [inloggad]);
+
+  useEffect(() => {
+    function hanterare(e) {
+      visaBetygFör(e.detail?.ansokanId);
+    }
+    window.addEventListener('fastgig:betyg', hanterare);
+    return () => window.removeEventListener('fastgig:betyg', hanterare);
+  }, [visaBetygFör]);
+
   // Nollställ fälten mellan poster – annars följer stjärnorna från förra passet med in i nästa.
   useEffect(() => {
     setStjarnor(0);

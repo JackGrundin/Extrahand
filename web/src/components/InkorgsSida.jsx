@@ -184,6 +184,12 @@ export default function InkorgsSida() {
   });
 
   function öppna(post) {
+    // Betyg öppnar den globala prompten direkt (slår igenom en tidigare "Hoppa över") i
+    // stället för att navigera till chatten – navigering triggar inte om betygsmodalen.
+    if (post.typ === 'betyg' && post.ansokanId != null) {
+      window.dispatchEvent(new CustomEvent('fastgig:betyg', { detail: { ansokanId: post.ansokanId } }));
+      return;
+    }
     const väg = länkFör(post, ärFöretag);
     if (väg) router.push(väg);
   }
