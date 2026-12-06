@@ -263,6 +263,8 @@ export const api = {
 
   // Inkorg (åtgärdslista – härledd, ingen egen tabell)
   hämtaInkorg: () => anrop('GET', '/inkorg'),
+  // Markerar "Du är godkänd"-kortet som läst så det försvinner ur inkorgen.
+  markeraGodkändSedd: (ansokanId) => anrop('POST', `/ansokningar/${ansokanId}/markera-godkand-sedd`, {}),
 
   // Scheman (längre uppdrag: sommarjobb, säsongsarbete). Ett schema söks som helhet via
   // sitt annons-jobb, så ansökan går genom sökaJobb ovan med schemats annons_jobb_id.

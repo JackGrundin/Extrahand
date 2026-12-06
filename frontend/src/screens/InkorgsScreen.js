@@ -89,8 +89,16 @@ export default function InkorgsScreen({ navigation }) {
     switch (post.typ) {
       case 'tidrapport':
       case 'bestridande':
-      case 'godkänd_ansökan':
         if (post.ansokanId != null) navigation.navigate('Chatt', { ansokningId: post.ansokanId });
+        break;
+      case 'godkänd_ansökan':
+        // Rent informativt kort – försvinner inte av en åtgärd. Markera det läst vid klick
+        // (optimistiskt ur listan + backend-stämpel) så det inte dyker upp igen.
+        if (post.ansokanId != null) {
+          setPoster((prev) => prev.filter((p) => !(p.typ === 'godkänd_ansökan' && p.ansokanId === post.ansokanId)));
+          api.markeraGodkändSedd(post.ansokanId).catch(() => {});
+          navigation.navigate('Chatt', { ansokningId: post.ansokanId });
+        }
         break;
       case 'betyg': {
         // Öppna betygsprompten direkt (slår igenom en tidigare "Hoppa över"). Är betyget

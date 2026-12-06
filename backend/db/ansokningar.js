@@ -238,10 +238,23 @@ async function uppdateraStatus(id, status) {
   if (!GILTIGA_STATUSAR.includes(status)) {
     throw new Error(`Ogiltig ansökningsstatus: ${status}`);
   }
+  // Nollar godkand_sedd_at vid varje statusbyte: ett återkallat (→ 'väntande') och på nytt
+  // godkänt pass ska ge ett färskt inkorgskort. Ofarligt för 'avvisad'.
   const { error } = await supabase
     .from('ansokningar')
-    .update({ status })
+    .update({ status, godkand_sedd_at: null })
     .eq('id', id);
+  if (error) throw error;
+}
+
+// Stämplar en godkänd ansökan som läst så att inkorgskortet "Du är godkänd – öppna chatten"
+// försvinner. eq sokande_id är äganderättsskyddet: bara den egna ansökan kan markeras.
+async function markeraGodkändSedd(id, sokande_id) {
+  const { error } = await supabase
+    .from('ansokningar')
+    .update({ godkand_sedd_at: new Date().toISOString() })
+    .eq('id', id)
+    .eq('sokande_id', sokande_id);
   if (error) throw error;
 }
 
@@ -693,4 +706,4 @@ async function hämtaPassAttAvsluta() {
     .filter(p => p.foretagId != null && p.arbetstider != null);
 }
 
-module.exports = { skapaAnsökan, uppdateraIntygande, hämtaAnsökningarFörSökande, hämtaAnsökningarFörJobb, finnsDubblettAnsökan, hämtaAnsökanFörJobbOchSökande, hämtaTotalTimmar, uppdateraStatus, sättFavorit, markeraAvhopp, avvisaVäntandeAnsökningar, hämtaAnsökanViaId, avvisaAllaUtomEn, återställAllaFörJobb, hämtaAllaKonversationerFörFöretag, hämtaGodkändaFörJobb, hämtaGodkändaFörFleraJobb, hämtaNamnFörAnvändare, hämtaProfilbilderFörAnvändare, ångraAnsökan, hämtaAnsökanMedJobbInfo, hämtaKonversationMellan, hämtaGrupperadeKonversationer, hämtaPågåendePassFörPåminnelse, hämtaPassAttAvsluta, hämtaIBitar };
+module.exports = { skapaAnsökan, uppdateraIntygande, hämtaAnsökningarFörSökande, hämtaAnsökningarFörJobb, finnsDubblettAnsökan, hämtaAnsökanFörJobbOchSökande, hämtaTotalTimmar, uppdateraStatus, markeraGodkändSedd, sättFavorit, markeraAvhopp, avvisaVäntandeAnsökningar, hämtaAnsökanViaId, avvisaAllaUtomEn, återställAllaFörJobb, hämtaAllaKonversationerFörFöretag, hämtaGodkändaFörJobb, hämtaGodkändaFörFleraJobb, hämtaNamnFörAnvändare, hämtaProfilbilderFörAnvändare, ångraAnsökan, hämtaAnsökanMedJobbInfo, hämtaKonversationMellan, hämtaGrupperadeKonversationer, hämtaPågåendePassFörPåminnelse, hämtaPassAttAvsluta, hämtaIBitar };

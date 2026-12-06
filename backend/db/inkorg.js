@@ -260,11 +260,14 @@ async function jobbforfraganPoster(användareId) {
 // godkänd ansökan, så utan filtret skulle ett 14-passschema ge 14 poster. Ett schema
 // kollapsar därmed till EN post (annons-ansökan), enstaka pass ger en post var.
 async function godkändaAnsökningsPoster(användareId) {
+  // godkand_sedd_at IS NULL → bara olästa godkännanden blir kort. Stämpeln sätts när
+  // privatpersonen klickar kortet och nollas vid varje statusbyte (se uppdateraStatus).
   const { data: ansökningar, error } = await supabase
     .from('ansokningar')
     .select('id, jobb_id, created_at')
     .eq('sokande_id', användareId)
-    .eq('status', 'godkänd');
+    .eq('status', 'godkänd')
+    .is('godkand_sedd_at', null);
   if (error) throw error;
   if (!ansökningar || !ansökningar.length) return [];
 

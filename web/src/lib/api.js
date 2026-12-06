@@ -238,6 +238,9 @@ export const api = {
 
   // Inkorg (åtgärdslista – härledd, ingen egen tabell)
   hämtaInkorg: () => anrop('GET', '/inkorg'),
+  // Markerar "Du är godkänd"-kortet som läst så det försvinner ur inkorgen.
+  markeraGodkändSedd: (ansokanId) =>
+    anrop('POST', `/ansokningar/${ansokanId}/markera-godkand-sedd`, {}),
 
   // Tidrapporter (historik-fliken + avsluta pass)
   tidrapporterFörFöretag: () => anrop('GET', '/tidrapporter/foretag'),

@@ -1,6 +1,6 @@
 const express = require('express');
 const { kräverInloggning, kräverTyp } = require('../middleware/auth');
-const { skapaAnsökan, uppdateraIntygande, hämtaAnsökningarFörSökande, hämtaAnsökningarFörJobb, finnsDubblettAnsökan, uppdateraStatus, sättFavorit, hämtaAnsökanViaId, återställAllaFörJobb, hämtaAllaKonversationerFörFöretag, ångraAnsökan, hämtaAnsökanMedJobbInfo, hämtaKonversationMellan, hämtaGrupperadeKonversationer, hämtaGodkändaFörJobb } = require('../db/ansokningar');
+const { skapaAnsökan, uppdateraIntygande, hämtaAnsökningarFörSökande, hämtaAnsökningarFörJobb, finnsDubblettAnsökan, uppdateraStatus, markeraGodkändSedd, sättFavorit, hämtaAnsökanViaId, återställAllaFörJobb, hämtaAllaKonversationerFörFöretag, ångraAnsökan, hämtaAnsökanMedJobbInfo, hämtaKonversationMellan, hämtaGrupperadeKonversationer, hämtaGodkändaFörJobb } = require('../db/ansokningar');
 const { hämtaPushToken, hämtaAnvändareViaId, hämtaAvtalGodkant } = require('../db/användare');
 const { hämtaJobbViaId, sättJobbPåslag } = require('../db/jobb');
 const { minskaPassDennaManad } = require('../db/prenumeration');
@@ -405,6 +405,19 @@ router.patch('/:id/favorit', kräverInloggning, kräverTyp('företag'), async (r
     res.json({ ok: true, favorit });
   } catch (fel) {
     console.error('Favorit fel:', fel);
+    res.status(500).json({ fel: 'Serverfel' });
+  }
+});
+
+// POST /api/ansokningar/:id/markera-godkand-sedd — privatperson har läst "Du är godkänd"-kortet
+// i inkorgen. Stämplar godkand_sedd_at så kortet försvinner. eq sokande_id i helpern är
+// äganderättsskyddet; ett anrop på någon annans ansökan rör inga rader. Idempotent.
+router.post('/:id/markera-godkand-sedd', kräverInloggning, kräverTyp('privatperson'), async (req, res) => {
+  try {
+    await markeraGodkändSedd(req.params.id, req.användare.id);
+    res.json({ ok: true });
+  } catch (fel) {
+    console.error('Markera godkänd sedd fel:', fel);
     res.status(500).json({ fel: 'Serverfel' });
   }
 });

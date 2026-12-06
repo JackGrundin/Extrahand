@@ -191,6 +191,12 @@ export default function InkorgsSida() {
       window.dispatchEvent(new CustomEvent('fastgig:betyg', { detail: { ansokanId: post.ansokanId } }));
       return;
     }
+    // "Du är godkänd" är rent informativt och försvinner inte av en åtgärd – markera det läst
+    // vid klick (optimistiskt ur listan + backend-stämpel) så det inte dyker upp igen.
+    if (post.typ === 'godkänd_ansökan' && post.ansokanId != null) {
+      setPoster((prev) => prev.filter((p) => !(p.typ === 'godkänd_ansökan' && p.ansokanId === post.ansokanId)));
+      api.markeraGodkändSedd(post.ansokanId).catch(() => {});
+    }
     const väg = länkFör(post, ärFöretag);
     if (väg) router.push(väg);
   }
