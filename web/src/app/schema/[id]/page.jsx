@@ -285,9 +285,13 @@ export default function PrivatSchemaVy() {
       </section>
 
       <div className="mt-6">
-        <Link href="/" className="text-[14px] font-semibold text-text-dämpad hover:text-text">
-          ← Till startsidan
-        </Link>
+        <button
+          type="button"
+          onClick={() => router.back()}
+          className="text-[14px] font-semibold text-text-dämpad hover:text-text"
+        >
+          ← Gå tillbaka
+        </button>
       </div>
     </main>
   );
