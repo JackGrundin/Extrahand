@@ -64,6 +64,10 @@ export default function JobbAnsökningar() {
   }
 
   const jobbStartat = jobb ? harStartat(jobb.arbetstider) : false;
+  // Passet är tillsatt när en godkänd ansökan finns – visa då bara den godkända personen
+  // och dölj övriga sökande (som backend redan avvisat vid godkännandet).
+  const finnsGodkänd = ansökningar.some((a) => a.status === 'godkänd');
+  const synligaAnsökningar = finnsGodkänd ? ansökningar.filter((a) => a.status === 'godkänd') : ansökningar;
 
   return (
     <div className="mx-auto max-w-2xl">
@@ -90,7 +94,7 @@ export default function JobbAnsökningar() {
         </p>
       ) : (
         <div className="mt-6 space-y-3">
-          {ansökningar.map((a) => (
+          {synligaAnsökningar.map((a) => (
             <AnsökningsKort key={a.id} ansökan={a} jobbStartat={jobbStartat} onStatus={sättStatus} onFavorit={sättFavorit} />
           ))}
         </div>

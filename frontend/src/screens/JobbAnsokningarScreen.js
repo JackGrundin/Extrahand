@@ -241,8 +241,12 @@ export default function JobbAnsokningarScreen({ route, navigation }) {
   const timlön = jobb?.Lon ?? 0;
   // Favoriter fästs överst. Listan är redan ordnad created_at desc från servern och
   // Array.sort är stabil, så inbördes ordning bevaras inom varje grupp.
+  const finnsGodkänd = ansökningar.some(a => a.status === 'godkänd');
   const aktivaAnsökningar = ansökningar
     .filter(a => !avslutadeIds.has(a.id))
+    // Passet är tillsatt – visa bara den godkända personen, dölj övriga (som backend
+    // redan avvisat vid godkännandet).
+    .filter(a => !finnsGodkänd || a.status === 'godkänd')
     .sort((a, b) => (b.favorit ? 1 : 0) - (a.favorit ? 1 : 0));
 
   return (

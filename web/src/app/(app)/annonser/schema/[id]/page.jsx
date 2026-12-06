@@ -78,6 +78,10 @@ export default function SchemaDetalj() {
 
   const period = formatPeriod((schema.pass ?? []).map((p) => p.datum).filter(Boolean));
   const ansökningar = schema.ansokningar ?? [];
+  // Schemat är tillsatt när en godkänd ansökan finns – visa då bara den godkända personen
+  // och dölj övriga sökande.
+  const finnsGodkänd = ansökningar.some((a) => a.status === 'godkänd');
+  const synligaAnsökningar = finnsGodkänd ? ansökningar.filter((a) => a.status === 'godkänd') : ansökningar;
 
   return (
     <div className="mx-auto max-w-2xl">
@@ -169,14 +173,14 @@ export default function SchemaDetalj() {
 
       {/* Ansökningar */}
       <section className="mt-8">
-        <h2 className="mb-3 text-[17px] font-bold text-text">Ansökningar ({ansökningar.length})</h2>
-        {ansökningar.length === 0 ? (
+        <h2 className="mb-3 text-[17px] font-bold text-text">Ansökningar ({synligaAnsökningar.length})</h2>
+        {synligaAnsökningar.length === 0 ? (
           <p className="rounded-lg border border-dashed border-kant p-8 text-center text-[14px] text-text-dämpad">
             Inga ansökningar än.
           </p>
         ) : (
           <div className="space-y-3">
-            {ansökningar.map((a) => (
+            {synligaAnsökningar.map((a) => (
               <AnsökningsKort key={a.id} ansökan={a} jobbStartat={false} onStatus={sättStatus} onFavorit={sättFavorit} />
             ))}
           </div>

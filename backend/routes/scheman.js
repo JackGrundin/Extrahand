@@ -30,7 +30,7 @@ const {
 const { GILTIGA_TYPER: AVDRAGSTYPER, skapaAvdrag, hämtaAktivaAvdrag, avaktiveraAvdrag } = require('../db/schemaAvdrag');
 const { tilldelaSchema, frigörFramtidaPass, återställSchema } = require('../db/schemaTilldelning');
 const { skapaJobb, räknaJobbDennaMånad, sättJobbPåslag, hämtaJobbFörFöretag, markeraAnsökningarSedda } = require('../db/jobb');
-const { hämtaAnsökningarFörJobb, uppdateraStatus, markeraAvhopp, hämtaGodkändaFörFleraJobb, hämtaNamnFörAnvändare, hämtaProfilbilderFörAnvändare } = require('../db/ansokningar');
+const { hämtaAnsökningarFörJobb, hämtaAnsökanFörJobbOchSökande, uppdateraStatus, markeraAvhopp, hämtaGodkändaFörFleraJobb, hämtaNamnFörAnvändare, hämtaProfilbilderFörAnvändare } = require('../db/ansokningar');
 const { hämtaPrenumeration, ärPro, harGjortPlanval, sättPlanvalGjort, minskaPassDennaManad } = require('../db/prenumeration');
 const { hämtaPrivatpersonerIStad, hämtaPushToken, ärBlockerad } = require('../db/användare');
 const { hämtaInbjudningarFörSchema } = require('../db/schemaInbjudan');
@@ -504,8 +504,16 @@ router.get('/:id', kräverInloggning, async (req, res) => {
       kategorier: räknaKategorier(pass),
     };
 
-    if (ärÄgare && schema.annons_jobb_id) {
-      svar.ansokningar = await hämtaAnsökningarFörJobb(schema.annons_jobb_id);
+    if (schema.annons_jobb_id) {
+      if (ärÄgare) {
+        // Ägaren (företaget) får hela sökandelistan.
+        svar.ansokningar = await hämtaAnsökningarFörJobb(schema.annons_jobb_id);
+      } else {
+        // Den som överväger att söka får sin EGEN ansökningsstatus, så klienten kan
+        // dölja "Ansök"-knappen i stället för att låta den falla på backends 409.
+        const min = await hämtaAnsökanFörJobbOchSökande(schema.annons_jobb_id, req.användare.id);
+        svar.minAnsökan = min ? { status: min.status, avhoppad_at: min.avhoppad_at } : null;
+      }
     }
 
     res.json(svar);

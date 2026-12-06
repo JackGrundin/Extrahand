@@ -35,6 +35,8 @@ export default function SchemaDetaljScreen({ route, navigation }) {
   const [sparar, setSparar] = useState(false);
   const [meddelande, setMeddelande] = useState('');
   const [sökt, setSökt] = useState(false);
+  // Privatpersonens inbjudningar – en aktiv schemainbjudan döljer "Ansök".
+  const [inbjudningar, setInbjudningar] = useState([]);
   const [ikryssade, setIkryssade] = useState(() => new Set());
   const [avtalsModalSynlig, setAvtalsModalSynlig] = useState(false);
   // "Bjud in"-modalen (bara relevant för företaget).
@@ -53,13 +55,20 @@ export default function SchemaDetaljScreen({ route, navigation }) {
 
   const hämta = useCallback(async () => {
     try {
-      setSchema(await api.hämtaSchema(schemaId));
+      // Privatpersonen får även sina inbjudningar – en aktiv schemainbjudan döljer
+      // "Ansök" och hänvisar i stället till Förfrågningar-fliken.
+      const [schemaData, inbj] = await Promise.all([
+        api.hämtaSchema(schemaId),
+        ärFöretag ? Promise.resolve([]) : api.hämtaMinaInbjudningar().catch(() => []),
+      ]);
+      setSchema(schemaData);
+      setInbjudningar(Array.isArray(inbj) ? inbj : []);
     } catch (fel) {
       Alert.alert('Fel', felText(fel));
     } finally {
       setLaddar(false);
     }
-  }, [schemaId]);
+  }, [schemaId, ärFöretag]);
 
   const refresh = useLoggaRefresh(hämta);
 
@@ -323,7 +332,21 @@ export default function SchemaDetaljScreen({ route, navigation }) {
   const godkändAnsökan = ansökningar.find(a => a.status === 'godkänd');
   const övrigaAnsökningar = ansökningar.filter(a => a.status !== 'godkänd');
   const krav = normaliseraKrav(schema.behorighets_krav);
-  const kanIntyga = !ärFöretag && !ärTilldelad && !sökt;
+  // Inbjudna ska acceptera via Förfrågningar-fliken, inte ansöka här. En befintlig ansökan
+  // (väntande/godkänd/avvisad) döljer också knappen – backend blockerar ändå en dubblett.
+  // Båda ersätter "Ansök" med en statustext (inbjudan har prioritet).
+  const harInbjudan = inbjudningar.some(
+    i => i.typ === 'schema' && String(i.schema_id) === String(schemaId)
+  );
+  const minAnsökan = schema.minAnsökan;
+  const harBefintligAnsökan = !!minAnsökan;
+  const ansökanStatusText =
+    minAnsökan?.status === 'godkänd' ? 'Du är godkänd för det här schemat'
+      : minAnsökan?.status === 'väntande' ? 'Du har en väntande ansökan'
+        : minAnsökan?.status === 'avvisad'
+          ? (minAnsökan.avhoppad_at ? 'Du har hoppat av schemat' : 'Din ansökan nekades')
+          : null;
+  const kanIntyga = !ärFöretag && !ärTilldelad && !sökt && !harInbjudan && !harBefintligAnsökan;
   // Mot kravlistan, inte mot antalet kryss: ett gammalt kryss som inte längre motsvarar
   // något krav ska inte kunna låsa upp knappen.
   const kvarAttKryssa = kanIntyga ? saknadeKrav(krav, [...ikryssade]).length : 0;
@@ -487,9 +510,9 @@ export default function SchemaDetaljScreen({ route, navigation }) {
               </>
             )}
 
-            {/* Rekryteringen är över när schemat startat – dölj hela sökandelistan.
-                Godkänd person ovanför berörs inte. */}
-            {!schemaHarStartat && (
+            {/* Rekryteringen är över när schemat startat ELLER när någon är godkänd – dölj
+                hela sökandelistan. Godkänd person ovanför berörs inte. */}
+            {!schemaHarStartat && !godkändAnsökan && (
               <>
             <View style={styles.sökandeRubrikRad}>
               <Text style={styles.sektionsRubrik}>
@@ -798,7 +821,31 @@ export default function SchemaDetaljScreen({ route, navigation }) {
           </TouchableOpacity>
         )}
 
-        {!ärFöretag && !ärTilldelad && (
+        {!ärFöretag && !ärTilldelad && harInbjudan && (
+          <View style={styles.inbjudanKort}>
+            <Ionicons name="mail-outline" size={18} color="#2563eb" accessible={false} importantForAccessibility="no" />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.inbjudanText}>
+                Du har en inbjudan till detta schema – se Förfrågningar under Meddelanden.
+              </Text>
+              <TouchableOpacity
+                onPress={() => navigation.getParent()?.navigate('ChattTab', { screen: 'ChattLista', params: { flik: 'forfragningar' } })}
+                accessibilityRole="button"
+              >
+                <Text style={styles.inbjudanLänk}>Gå till Förfrågningar</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
+
+        {!ärFöretag && !ärTilldelad && !harInbjudan && harBefintligAnsökan && ansökanStatusText && (
+          <View style={styles.ansökanStatusKort}>
+            <Ionicons name="information-circle-outline" size={18} color="#2563eb" accessible={false} importantForAccessibility="no" />
+            <Text style={styles.ansökanStatusText}>{ansökanStatusText}</Text>
+          </View>
+        )}
+
+        {!ärFöretag && !ärTilldelad && !harInbjudan && !harBefintligAnsökan && (
           <>
             {!sökt && (
               <>
@@ -916,6 +963,11 @@ const styles = StyleSheet.create({
 
   tilldeladKort: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#f0fdf4', borderRadius: 12, padding: 14, marginBottom: 12, borderWidth: 1, borderColor: '#bbf7d0' },
   tilldeladText: { fontSize: 14, fontWeight: '600', color: '#15803d', flex: 1 },
+  inbjudanKort: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, backgroundColor: '#eff6ff', borderRadius: 12, padding: 14, marginBottom: 12, borderWidth: 1, borderColor: '#bfdbfe' },
+  inbjudanText: { fontSize: 14, fontWeight: '600', color: '#1d4ed8' },
+  inbjudanLänk: { fontSize: 14, fontWeight: '700', color: '#2563eb', marginTop: 8, textDecorationLine: 'underline' },
+  ansökanStatusKort: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#eff6ff', borderRadius: 12, padding: 14, marginBottom: 12, borderWidth: 1, borderColor: '#bfdbfe' },
+  ansökanStatusText: { fontSize: 14, fontWeight: '600', color: '#1d4ed8', flex: 1 },
 
   adressKort: { backgroundColor: '#f8faff', borderRadius: 12, padding: 14, marginBottom: 16, borderWidth: 1, borderColor: '#bfdbfe' },
   adressRad: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 },

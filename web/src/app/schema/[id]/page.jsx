@@ -31,6 +31,8 @@ export default function PrivatSchemaVy() {
   const [ansöker, setAnsöker] = useState(false);
   const [sökt, setSökt] = useState(false);
   const [krock, setKrock] = useState(false);
+  // Privatpersonens inbjudningar – en aktiv schemainbjudan döljer "Ansök".
+  const [inbjudningar, setInbjudningar] = useState([]);
 
   // Auth-gate: utloggad → inloggning med next tillbaka hit.
   useEffect(() => {
@@ -41,13 +43,20 @@ export default function PrivatSchemaVy() {
 
   const hämta = useCallback(async () => {
     try {
-      setSchema(await api.hämtaSchema(id));
+      // Privatpersonen får även sina inbjudningar – en aktiv schemainbjudan döljer "Ansök"
+      // och hänvisar i stället till Förfrågningar.
+      const [schemaData, inbj] = await Promise.all([
+        api.hämtaSchema(id),
+        användare?.typ === 'företag' ? Promise.resolve([]) : api.hämtaMinaInbjudningar().catch(() => []),
+      ]);
+      setSchema(schemaData);
+      setInbjudningar(Array.isArray(inbj) ? inbj : []);
     } catch (f) {
       setFel(felText(f));
     } finally {
       setLaddar(false);
     }
-  }, [id]);
+  }, [id, användare?.typ]);
 
   useEffect(() => {
     if (inloggad) hämta();
@@ -56,6 +65,22 @@ export default function PrivatSchemaVy() {
   const krav = useMemo(() => normaliseraKrav(schema?.behorighets_krav), [schema]);
   const allaIntygade = saknadeKrav(krav, [...ikryssade]).length === 0;
   const ärPrivatperson = användare?.typ === 'privatperson';
+
+  // Inbjudna ska acceptera via Förfrågningar, inte ansöka här. En befintlig ansökan
+  // (väntande/godkänd/avvisad) döljer också knappen – backend blockerar ändå en dubblett.
+  // Inbjudan har prioritet över ansökningsstatus.
+  const harInbjudan = useMemo(
+    () => inbjudningar.some((i) => i.typ === 'schema' && String(i.schema_id) === String(id)),
+    [inbjudningar, id]
+  );
+  const minAnsökan = schema?.minAnsökan;
+  const harBefintligAnsökan = !!minAnsökan;
+  const ansökanStatusText =
+    minAnsökan?.status === 'godkänd' ? 'Du är godkänd för det här schemat'
+      : minAnsökan?.status === 'väntande' ? 'Du har en väntande ansökan'
+        : minAnsökan?.status === 'avvisad'
+          ? (minAnsökan.avhoppad_at ? 'Du har hoppat av schemat' : 'Din ansökan nekades')
+          : null;
 
   function växlaKrav(k) {
     setIkryssade((prev) => {
@@ -194,7 +219,15 @@ export default function PrivatSchemaVy() {
 
       {/* Ansökan */}
       <section className="mt-8 rounded-lg border border-kant bg-yta-dämpad p-5">
-        {sökt ? (
+        {harInbjudan ? (
+          <Besked typ="info">
+            Du har en inbjudan till detta schema – se{' '}
+            <Link href="/chatt?flik=forfragningar" className="font-bold underline">Förfrågningar</Link>{' '}
+            under Meddelanden.
+          </Besked>
+        ) : harBefintligAnsökan && ansökanStatusText ? (
+          <Besked typ="info">{ansökanStatusText}</Besked>
+        ) : sökt ? (
           <>
             <Besked typ="framgång">Du har ansökt till schemat. Företaget hör av sig.</Besked>
             {krock && <Besked typ="info">{KROCK_ANSOKAN_TEXT}</Besked>}
