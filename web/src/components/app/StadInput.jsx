@@ -25,7 +25,12 @@ export default function StadInput({ etikett = 'Stad', värde, onVälj, fel, plac
     // Ingen exakt-träff-vakt: appens StadInput visar orten även när hela namnet skrivits,
     // så att man ser och kan klicka "Åre" i stället för en tom lista. Döljs i stället när
     // man valt ett förslag (setÖppen(false) i välj) eller lämnar fältet (fokus/blur).
-    return NORMALISERADE.filter(([n]) => n.startsWith(q)).slice(0, 8).map(([, ort]) => ort);
+    // Exakt träff först (före .slice) så att en kort ort som "Vä" inte begravs av de
+    // 45 orterna på "va" och klipps bort – då skulle den aldrig gå att välja.
+    return NORMALISERADE.filter(([n]) => n.startsWith(q))
+      .sort((a, b) => (b[0] === q) - (a[0] === q))
+      .slice(0, 8)
+      .map(([, ort]) => ort);
   }, [värde]);
 
   const visaFörslag = öppen && fokus && förslag.length > 0;

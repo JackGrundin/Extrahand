@@ -46,6 +46,9 @@ export default function StadInput({
       const sökterm = normalisera(text.trim());
       const träffar = NORMALISERADE
         .filter(([normaliserad]) => normaliserad.startsWith(sökterm))
+        // Exakt träff först (före .slice) så att en kort ort som "Vä" inte begravs av de
+        // 45 orterna på "va" och klipps bort – då skulle den aldrig gå att välja.
+        .sort((a, b) => (b[0] === sökterm) - (a[0] === sökterm))
         .slice(0, 8)
         .map(([, ort]) => ort);
       setFörslag(träffar);
