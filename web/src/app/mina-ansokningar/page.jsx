@@ -46,7 +46,7 @@ export default function MinaAnsokningar() {
     queryKey: ['mina-ansokningar'],
     queryFn: () => api.minaAnsökningar(),
     enabled: !authLaddar && inloggad && användare?.typ !== 'företag',
-    staleTime: 30 * 1000,
+    staleTime: 2 * 60 * 1000,
     select: (rows) =>
       (Array.isArray(rows) ? rows : [])
         .filter((a) => a.status !== 'godkänd' && a.schemaPassId == null)

@@ -179,7 +179,7 @@ export default function InkorgsSida() {
     queryKey: ['inkorg'],
     queryFn: () => api.hämtaInkorg(),
     enabled: !!användare,
-    staleTime: 30 * 1000,
+    staleTime: 2 * 60 * 1000,
   });
   const poster = Array.isArray(data?.poster) ? data.poster : [];
   const fel = error ? felText(error) : '';
