@@ -6,60 +6,79 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Besked from '@/components/ui/Besked';
 import AnsökningsKort from '@/components/app/AnsökningsKort';
 import BjudInModal from '@/components/app/BjudInModal';
 import { api, felText } from '@/lib/api';
+import { useRealtidsPing } from '@/context/RealtidsContext';
 import { harStartat } from '@/utils/datumHelper';
 
 export default function JobbAnsökningar() {
   const { id } = useParams();
-  const [jobb, setJobb] = useState(null);
-  const [ansökningar, setAnsökningar] = useState([]);
+  const queryClient = useQueryClient();
   const [fel, setFel] = useState('');
-  const [laddar, setLaddar] = useState(true);
   const [bjudInÖppen, setBjudInÖppen] = useState(false);
 
-  const hämta = useCallback(async () => {
-    setFel('');
+  // Jobbet delar nyckel med /jobb/[id]; ansökningarna har egen nyckel per jobb.
+  const jobbQ = useQuery({
+    queryKey: ['jobb', id],
+    queryFn: () => api.hämtaJobb(id),
+    enabled: !!id,
+    staleTime: 2 * 60 * 1000,
+  });
+  const ansökQ = useQuery({
+    queryKey: ['foretag-ansokningar', id],
+    queryFn: () => api.ansökningarFörJobb(id),
+    enabled: !!id,
+    staleTime: 30 * 1000,
+  });
+  const jobb = jobbQ.data ?? null;
+  const ansökningar = Array.isArray(ansökQ.data) ? ansökQ.data : [];
+  const laddar = jobbQ.isLoading || ansökQ.isLoading;
+  const hämtFel = jobbQ.error || ansökQ.error ? felText(jobbQ.error || ansökQ.error) : '';
+
+  // Nolla badgen vid mount; fel här ska inte störa vyn.
+  useEffect(() => {
+    api.markeraAnsökningarSedda(id).catch(() => {});
+  }, [id]);
+
+  const uppdatera = useCallback(
+    () => queryClient.invalidateQueries({ queryKey: ['foretag-ansokningar', id] }),
+    [queryClient, id],
+  );
+
+  // Realtid: en ny/ändrad ansökan invaliderar listan automatiskt.
+  useRealtidsPing((p) => {
+    if (p?.typ === 'ansokan') uppdatera();
+  });
+
+  async function sättStatus(ansökningId, status) {
+    // Optimistisk flip så godkännandet/återtaget syns direkt i kortet; invalideringen
+    // reconcilierar efteråt (backend auto-avvisar t.ex. övriga sökande vid godkännande) och
+    // ['jobb', id] eftersom tillsatt-status kan ändras.
+    queryClient.setQueryData(['foretag-ansokningar', id], (gammal) =>
+      (Array.isArray(gammal) ? gammal : []).map((a) => (a.id === ansökningId ? { ...a, status } : a)),
+    );
     try {
-      const [jobbData, lista] = await Promise.all([api.hämtaJobb(id), api.ansökningarFörJobb(id)]);
-      setJobb(jobbData);
-      setAnsökningar(Array.isArray(lista) ? lista : []);
+      await api.uppdateraStatus(ansökningId, status);
     } catch (f) {
       setFel(felText(f));
     } finally {
-      setLaddar(false);
-    }
-  }, [id]);
-
-  useEffect(() => {
-    hämta();
-    // Nolla badgen; fel här ska inte störa vyn.
-    api.markeraAnsökningarSedda(id).catch(() => {});
-  }, [hämta, id]);
-
-  async function sättStatus(ansökningId, status) {
-    // Optimistisk flip så godkännandet/återtaget syns direkt i kortet. hämta() reconcilierar
-    // efteråt (backend auto-avvisar t.ex. övriga sökande vid godkännande). Vi sparar inte undan
-    // det gamla värdet för rollback – ett fel visas som besked och hämta() återställer sanningen.
-    setAnsökningar((prev) => prev.map((a) => (a.id === ansökningId ? { ...a, status } : a)));
-    try {
-      await api.uppdateraStatus(ansökningId, status);
-      await hämta();
-    } catch (f) {
-      setFel(felText(f));
-      await hämta();
+      queryClient.invalidateQueries({ queryKey: ['foretag-ansokningar', id] });
+      queryClient.invalidateQueries({ queryKey: ['jobb', id] });
     }
   }
 
   async function sättFavorit(ansökningId, favorit) {
-    // Optimistisk uppdatering – stjärnan ska kännas direkt.
-    setAnsökningar((prev) => prev.map((a) => (a.id === ansökningId ? { ...a, favorit } : a)));
+    // Optimistisk uppdatering – stjärnan ska kännas direkt; rulla tillbaka vid fel.
+    const flip = (v) => (gammal) =>
+      (Array.isArray(gammal) ? gammal : []).map((a) => (a.id === ansökningId ? { ...a, favorit: v } : a));
+    queryClient.setQueryData(['foretag-ansokningar', id], flip(favorit));
     try {
       await api.växlaFavoritAnsökan(ansökningId, favorit);
     } catch {
-      setAnsökningar((prev) => prev.map((a) => (a.id === ansökningId ? { ...a, favorit: !favorit } : a)));
+      queryClient.setQueryData(['foretag-ansokningar', id], flip(!favorit));
     }
   }
 
@@ -82,7 +101,7 @@ export default function JobbAnsökningar() {
         </p>
       )}
 
-      {fel && <Besked typ="fel">{fel}</Besked>}
+      {(fel || hämtFel) && <Besked typ="fel">{fel || hämtFel}</Besked>}
 
       {laddar ? (
         <div className="flex justify-center py-20">
@@ -119,7 +138,7 @@ export default function JobbAnsökningar() {
         id={id}
         öppen={bjudInÖppen}
         onStäng={() => setBjudInÖppen(false)}
-        onÄndrad={hämta}
+        onÄndrad={uppdatera}
       />
     </div>
   );

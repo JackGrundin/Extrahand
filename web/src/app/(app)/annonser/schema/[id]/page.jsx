@@ -3,64 +3,69 @@
 // Schemadetalj för företaget: grunddata, pass, roller, löneavdrag och schemats ansökningar
 // (mot annons-jobbet) med samma godkännandeflöde som enstaka pass. Att godkänna en sökande
 // materialiserar schemats framtida pass (backend). Chatt/avsluta-pass ligger utanför v1.
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Besked from '@/components/ui/Besked';
 import RollBrickor from '@/components/app/RollBrickor';
 import AnsökningsKort from '@/components/app/AnsökningsKort';
 import BjudInModal from '@/components/app/BjudInModal';
 import HittaErsättareModal from '@/components/app/HittaErsättareModal';
 import { api, felText } from '@/lib/api';
+import { useRealtidsPing } from '@/context/RealtidsContext';
 import { formatPeriod, veckodagsNamn, formatDagDatum } from '@/utils/datumHelper';
 import { schematypEtikett, formateraPris, frånvaroOrsakEtikett, FRÅNVARO_FÄRG } from '@/utils/konstanter';
 
 export default function SchemaDetalj() {
   const { id } = useParams();
-  const [schema, setSchema] = useState(null);
+  const queryClient = useQueryClient();
   const [fel, setFel] = useState('');
-  const [laddar, setLaddar] = useState(true);
   const [bjudInÖppen, setBjudInÖppen] = useState(false);
   // Frånvaroflöde: passet företaget söker ersättare till (modalen) och id:t på det pass vars
   // godkänn/neka-åtgärd pågår.
   const [ersättarePass, setErsättarePass] = useState(null);
   const [passÅtgärdId, setPassÅtgärdId] = useState(null);
 
-  const hämta = useCallback(async () => {
-    setFel('');
-    try {
-      setSchema(await api.hämtaSchema(id));
-    } catch (f) {
-      setFel(felText(f));
-    } finally {
-      setLaddar(false);
-    }
+  const { data: schema, isLoading: laddar, error } = useQuery({
+    queryKey: ['foretag-schema', id],
+    queryFn: () => api.hämtaSchema(id),
+    enabled: !!id,
+    staleTime: 30 * 1000,
+  });
+  const hämtFel = error ? felText(error) : '';
+
+  const uppdatera = () => queryClient.invalidateQueries({ queryKey: ['foretag-schema', id] });
+
+  // Nolla badgen vid mount; fel här ska inte störa vyn.
+  useEffect(() => {
+    api.markeraSchemaAnsökningarSedda(id).catch(() => {});
   }, [id]);
 
-  useEffect(() => {
-    hämta();
-    api.markeraSchemaAnsökningarSedda(id).catch(() => {});
-  }, [hämta, id]);
+  // Realtid: en ny ansökan eller ändrad bemanning invaliderar schemat automatiskt.
+  useRealtidsPing((p) => {
+    if (p?.typ === 'ansokan' || p?.typ === 'pass-status') uppdatera();
+  });
 
   async function sättStatus(ansökningId, status) {
     try {
       await api.uppdateraStatus(ansökningId, status);
-      await hämta();
+      uppdatera();
     } catch (f) {
       setFel(felText(f));
     }
   }
 
   async function sättFavorit(ansökningId, favorit) {
-    setSchema((prev) =>
-      prev ? { ...prev, ansokningar: (prev.ansokningar ?? []).map((a) => (a.id === ansökningId ? { ...a, favorit } : a)) } : prev
-    );
+    const flip = (v) => (prev) =>
+      prev
+        ? { ...prev, ansokningar: (prev.ansokningar ?? []).map((a) => (a.id === ansökningId ? { ...a, favorit: v } : a)) }
+        : prev;
+    queryClient.setQueryData(['foretag-schema', id], flip(favorit));
     try {
       await api.växlaFavoritAnsökan(ansökningId, favorit);
     } catch {
-      setSchema((prev) =>
-        prev ? { ...prev, ansokningar: (prev.ansokningar ?? []).map((a) => (a.id === ansökningId ? { ...a, favorit: !favorit } : a)) } : prev
-      );
+      queryClient.setQueryData(['foretag-schema', id], flip(!favorit));
     }
   }
 
@@ -71,7 +76,7 @@ export default function SchemaDetalj() {
     setFel('');
     try {
       await anrop();
-      await hämta();
+      uppdatera();
     } catch (f) {
       setFel(felText(f));
     } finally {
@@ -108,7 +113,7 @@ export default function SchemaDetalj() {
     return (
       <div className="mx-auto max-w-2xl">
         <Link href="/annonser" className="text-[14px] font-semibold text-text-dämpad hover:text-text">← Mina annonser</Link>
-        {fel && <Besked typ="fel">{fel}</Besked>}
+        {(fel || hämtFel) && <Besked typ="fel">{fel || hämtFel}</Besked>}
       </div>
     );
   }
@@ -147,7 +152,7 @@ export default function SchemaDetalj() {
         <RollBrickor kategorier={schema.kategorier} />
       </div>
 
-      {fel && <Besked typ="fel">{fel}</Besked>}
+      {(fel || hämtFel) && <Besked typ="fel">{fel || hämtFel}</Besked>}
 
       <div className="mt-6">
         <button
@@ -164,13 +169,13 @@ export default function SchemaDetalj() {
         id={id}
         öppen={bjudInÖppen}
         onStäng={() => setBjudInÖppen(false)}
-        onÄndrad={hämta}
+        onÄndrad={uppdatera}
       />
 
       <HittaErsättareModal
         öppen={!!ersättarePass}
         onStäng={() => setErsättarePass(null)}
-        onKlar={() => { setErsättarePass(null); hämta(); }}
+        onKlar={() => { setErsättarePass(null); uppdatera(); }}
         data={ersättarePass}
       />
 

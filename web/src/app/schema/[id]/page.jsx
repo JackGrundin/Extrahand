@@ -4,9 +4,10 @@
 // (app)-gruppen (som gatear till företag) och har en egen enkel auth-gate: utloggad skickas
 // till inloggning med ?next tillbaka hit. Ansökan går mot schemats annons-jobb, precis som i
 // appen – backend fryser kravlistan och är sista försvaret.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/context/AuthContext';
 import Knapp from '@/components/ui/Knapp';
 import Besked from '@/components/ui/Besked';
@@ -22,19 +23,15 @@ export default function PrivatSchemaVy() {
   const { id } = useParams();
   const router = useRouter();
   const { laddar: authLaddar, inloggad, användare } = useAuth();
+  const queryClient = useQueryClient();
 
-  const [schema, setSchema] = useState(null);
   const [fel, setFel] = useState('');
-  const [laddar, setLaddar] = useState(true);
 
   const [meddelande, setMeddelande] = useState('');
   const [ikryssade, setIkryssade] = useState(() => new Set());
   const [ansöker, setAnsöker] = useState(false);
   const [sökt, setSökt] = useState(false);
   const [krock, setKrock] = useState(false);
-  // Privatpersonens inbjudningar – en aktiv schemainbjudan döljer "Ansök".
-  const [inbjudningar, setInbjudningar] = useState([]);
-
   // Frånvaroflöde: passet personen anmäler frånvaro för (modalen), skickastatus och id:t på
   // det pass vars ångra-åtgärd pågår.
   const [frånvaroPass, setFrånvaroPass] = useState(null);
@@ -48,26 +45,26 @@ export default function PrivatSchemaVy() {
     }
   }, [authLaddar, inloggad, id, router]);
 
-  const hämta = useCallback(async () => {
-    try {
-      // Privatpersonen får även sina inbjudningar – en aktiv schemainbjudan döljer "Ansök"
-      // och hänvisar i stället till Förfrågningar.
-      const [schemaData, inbj] = await Promise.all([
-        api.hämtaSchema(id),
-        användare?.typ === 'företag' ? Promise.resolve([]) : api.hämtaMinaInbjudningar().catch(() => []),
-      ]);
-      setSchema(schemaData);
-      setInbjudningar(Array.isArray(inbj) ? inbj : []);
-    } catch (f) {
-      setFel(felText(f));
-    } finally {
-      setLaddar(false);
-    }
-  }, [id, användare?.typ]);
+  const schemaQ = useQuery({
+    queryKey: ['schema', id],
+    queryFn: () => api.hämtaSchema(id),
+    enabled: inloggad && !!id,
+    staleTime: 60 * 1000,
+  });
+  // Privatpersonens inbjudningar via DELAD nyckel (dedupas med /chatt) – en aktiv
+  // schemainbjudan döljer "Ansök" och hänvisar i stället till Förfrågningar.
+  const { data: inbjData } = useQuery({
+    queryKey: ['mina-inbjudningar'],
+    queryFn: () => api.hämtaMinaInbjudningar(),
+    enabled: inloggad && användare?.typ !== 'företag',
+    staleTime: 60 * 1000,
+  });
+  const schema = schemaQ.data ?? null;
+  const laddar = schemaQ.isLoading;
+  const inbjudningar = Array.isArray(inbjData) ? inbjData : [];
+  const hämtFel = schemaQ.error ? felText(schemaQ.error) : '';
 
-  useEffect(() => {
-    if (inloggad) hämta();
-  }, [inloggad, hämta]);
+  const uppdatera = () => queryClient.invalidateQueries({ queryKey: ['schema', id] });
 
   const krav = useMemo(() => normaliseraKrav(schema?.behorighets_krav), [schema]);
   const allaIntygade = saknadeKrav(krav, [...ikryssade]).length === 0;
@@ -129,7 +126,7 @@ export default function PrivatSchemaVy() {
     setFel('');
     try {
       await anrop();
-      await hämta();
+      uppdatera();
     } catch (f) {
       setFel(felText(f));
     } finally {
@@ -144,7 +141,7 @@ export default function PrivatSchemaVy() {
     try {
       await api.anmälFrånvaro(schema.id, frånvaroPass.id, { orsak, kommentar });
       setFrånvaroPass(null);
-      await hämta();
+      uppdatera();
     } catch (f) {
       setFel(felText(f));
     } finally {
@@ -164,7 +161,7 @@ export default function PrivatSchemaVy() {
   if (!schema) {
     return (
       <main className="mx-auto max-w-2xl px-5 py-10">
-        {fel && <Besked typ="fel">{fel}</Besked>}
+        {(fel || hämtFel) && <Besked typ="fel">{fel || hämtFel}</Besked>}
       </main>
     );
   }
@@ -193,7 +190,7 @@ export default function PrivatSchemaVy() {
         <RollBrickor kategorier={schema.kategorier} />
       </div>
 
-      {fel && <Besked typ="fel">{fel}</Besked>}
+      {(fel || hämtFel) && <Besked typ="fel">{fel || hämtFel}</Besked>}
 
       {schema.beskrivning && (
         <p className="mt-5 whitespace-pre-wrap text-[15px] leading-relaxed text-text-dämpad">{schema.beskrivning}</p>

@@ -11,6 +11,7 @@ import {
   useState,
   useCallback,
 } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   api,
   sparaToken,
@@ -22,6 +23,7 @@ import {
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
+  const queryClient = useQueryClient();
   const [användare, setAnvändare] = useState(null);
   const [laddar, setLaddar] = useState(true);
 
@@ -41,7 +43,14 @@ export function AuthProvider({ children }) {
     async function kontrolleraToken() {
       try {
         if (hämtaToken()) {
-          const profil = await api.hämtaProfil();
+          // Gå via React Query-cachen (delad nyckel ['min-profil']): fetchQuery dedupar
+          // samtidiga anrop på samma nyckel – så Strict Modes dubbel-körning i dev ger EN
+          // /users/profil-request – och fyller cachen så min-profil-sidan slipper hämta om.
+          const profil = await queryClient.fetchQuery({
+            queryKey: ['min-profil'],
+            queryFn: () => api.hämtaProfil(),
+            staleTime: 10 * 60 * 1000,
+          });
           setAnvändare(profil);
         }
       } catch {
@@ -51,7 +60,7 @@ export function AuthProvider({ children }) {
       }
     }
     kontrolleraToken();
-  }, []);
+  }, [queryClient]);
 
   // Central utloggning när ett autentiserat anrop avvisas med 401.
   useEffect(() => lyssnaPåAuthFel(() => loggaUt()), [loggaUt]);
