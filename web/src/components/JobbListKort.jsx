@@ -20,6 +20,7 @@ export default function JobbListKort({ jobb }) {
   return (
     <Link
       href={`/jobb/${jobb.id}`}
+      prefetch={false}
       className="block rounded-lg border border-kant bg-yta p-5 shadow-mjuk transition-shadow hover:shadow-lyft"
     >
       <div className="flex items-start justify-between gap-3">

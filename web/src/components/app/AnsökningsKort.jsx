@@ -39,7 +39,7 @@ export default function AnsökningsKort({ ansökan, jobbStartat, onStatus, onFav
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between gap-2">
             {ansökan.sokande_id ? (
-              <Link href={`/sokande/${ansökan.sokande_id}`} className="truncate text-[16px] font-bold text-text hover:underline">
+              <Link href={`/sokande/${ansökan.sokande_id}`} prefetch={false} className="truncate text-[16px] font-bold text-text hover:underline">
                 {ansökan.sökandeNamn || 'Sökande'}
               </Link>
             ) : (
@@ -108,7 +108,7 @@ export default function AnsökningsKort({ ansökan, jobbStartat, onStatus, onFav
         )}
 
         {/* Chatt finns så fort någon sökt – företaget kan prata innan beslut. */}
-        <Link href={`/meddelanden/${ansökan.id}`} className="ml-auto text-[14px] font-semibold text-primär hover:underline">
+        <Link href={`/meddelanden/${ansökan.id}`} prefetch={false} className="ml-auto text-[14px] font-semibold text-primär hover:underline">
           Öppna chatt →
         </Link>
       </div>

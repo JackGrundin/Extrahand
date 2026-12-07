@@ -60,7 +60,7 @@ function PassKort({ pass, genomfört }) {
 
   return (
     <div className="rounded-lg border border-kant bg-yta p-5 shadow-mjuk">
-      <Link href={detaljLänk(pass)} className="block">
+      <Link href={detaljLänk(pass)} prefetch={false} className="block">
         <div className="flex items-center gap-2">
           <h2 className="min-w-0 truncate text-[16px] font-bold text-text">
             {pass.jobbTitel ?? 'Jobb'}
@@ -77,6 +77,7 @@ function PassKort({ pass, genomfört }) {
       {pass.foretagId ? (
         <Link
           href={`/foretag/${pass.foretagId}`}
+          prefetch={false}
           className="mt-0.5 inline-block max-w-full truncate text-[14px] text-text-dämpad hover:text-primär hover:underline"
         >
           {pass.foretagNamn ?? 'Okänt företag'}
@@ -87,7 +88,7 @@ function PassKort({ pass, genomfört }) {
         </p>
       )}
 
-      <Link href={detaljLänk(pass)} className="block">
+      <Link href={detaljLänk(pass)} prefetch={false} className="block">
         {roller.length > 0 && (
           <div className="mt-2">
             <RollBrickor kategorier={roller} />
@@ -124,6 +125,7 @@ function PassKort({ pass, genomfört }) {
         <div className="mt-3 border-t border-kant pt-3">
           <Link
             href={`/chatt/${pass.id}`}
+            prefetch={false}
             className="text-[14px] font-semibold text-primär hover:underline"
           >
             Öppna chatt

@@ -112,6 +112,7 @@ export default function JobbKort({ jobb, onÄndrad, redanAvslutad = false, onAvs
                 {!jobb.harGodkänd && (
                   <Link
                     href={`/redigera/jobb/${jobb.id}`}
+                    prefetch={false}
                     className="block w-full px-4 py-2.5 text-left text-[14px] font-semibold text-text hover:bg-yta-dämpad"
                   >
                     Redigera
@@ -183,6 +184,7 @@ export default function JobbKort({ jobb, onÄndrad, redanAvslutad = false, onAvs
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
         <Link
           href={`/annonser/jobb/${jobb.id}/ansokningar`}
+          prefetch={false}
           className="text-[14px] font-semibold text-primär hover:underline"
         >
           Se ansökningar →

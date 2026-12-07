@@ -118,7 +118,7 @@ export default function MinaAnsokningar() {
                     className="rounded-lg border border-kant bg-yta p-5 shadow-mjuk"
                   >
                     <div className="flex items-start justify-between gap-3">
-                      <Link href={detaljLänk(a)} className="min-w-0">
+                      <Link href={detaljLänk(a)} prefetch={false} className="min-w-0">
                         {a.foretagNamn && (
                           <p className="truncate text-[14px] font-semibold text-primär">
                             {a.foretagNamn}
@@ -154,12 +154,14 @@ export default function MinaAnsokningar() {
                     <div className="mt-3 flex items-center gap-4">
                       <Link
                         href={detaljLänk(a)}
+                        prefetch={false}
                         className="text-[14px] font-semibold text-primär hover:underline"
                       >
                         Visa {a.schemaId ? 'schemat' : 'jobbet'}
                       </Link>
                       <Link
                         href={`/chatt/${a.id}`}
+                        prefetch={false}
                         className="text-[14px] font-semibold text-primär hover:underline"
                       >
                         Öppna chatt

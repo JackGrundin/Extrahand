@@ -7,11 +7,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import PrivatSkal from '@/components/privat/PrivatSkal';
 import Besked from '@/components/ui/Besked';
 import JobbförfråganKort from '@/components/chatt/JobbförfråganKort';
 import { useAuth } from '@/context/AuthContext';
 import { useRealtidsPing } from '@/context/RealtidsContext';
+import { useFördröjdCallback } from '@/lib/useFordrojdCallback';
 import { api, felText } from '@/lib/api';
 
 // Statusbricka härledd ur den grupperade postens flaggor (speglar appens statusEtikett).
@@ -195,13 +197,9 @@ function InbjudanKort({ inbjudan, onAccepterad, onBorttagen }) {
 export default function ChattInkorg() {
   const router = useRouter();
   const { laddar: authLaddar, inloggad, användare } = useAuth();
+  const queryClient = useQueryClient();
 
   const [flik, setFlik] = useState('konversationer');
-  const [konversationer, setKonversationer] = useState([]);
-  const [inbjudningar, setInbjudningar] = useState([]);
-  const [jobbförfrågningar, setJobbförfrågningar] = useState([]);
-  const [laddar, setLaddar] = useState(true);
-  const [fel, setFel] = useState('');
   const [avtalVäntar, setAvtalVäntar] = useState(false); // accepterad men avtal ej godkänt
   const [förfråganSedd, setFörfråganSedd] = useState(() => läsFörfråganSedd());
 
@@ -222,28 +220,44 @@ export default function ChattInkorg() {
     }
   }, [authLaddar, inloggad, användare, router]);
 
-  const hämta = useCallback(async () => {
-    try {
-      const [konv, inbj, jobbf] = await Promise.all([
-        api.konversationer().catch(() => []),
-        api.hämtaMinaInbjudningar().catch(() => []),
-        api.minaJobbförfrågningar().catch(() => []),
-      ]);
-      setKonversationer(Array.isArray(konv) ? konv : []);
-      setInbjudningar(Array.isArray(inbj) ? inbj : []);
-      setJobbförfrågningar(Array.isArray(jobbf) ? jobbf : []);
-    } catch (f) {
-      setFel(felText(f));
-    } finally {
-      setLaddar(false);
-    }
-  }, []);
+  // Delade React Query-hämtningar: ['konversationer'] delas med menyns badge-cache och
+  // /meddelanden, så inget körs om i onödan vid navigering. Förfrågningar (inbjudningar +
+  // jobbförfrågningar) fail-silent – en trasig flik får inte sänka konversationsvyn.
+  const gemensamt = {
+    enabled: !authLaddar && inloggad && användare?.typ !== 'företag',
+    staleTime: 60 * 1000,
+  };
+  const { data: konvData, isLoading: konvLaddar, error: konvFel } = useQuery({
+    queryKey: ['konversationer'],
+    queryFn: () => api.konversationer().then((d) => (Array.isArray(d) ? d : [])),
+    ...gemensamt,
+  });
+  const { data: inbjData, isLoading: inbjLaddar } = useQuery({
+    queryKey: ['mina-inbjudningar'],
+    queryFn: () => api.hämtaMinaInbjudningar(),
+    ...gemensamt,
+  });
+  const { data: vantandeData, isLoading: vantandeLaddar } = useQuery({
+    queryKey: ['mina-vantande'],
+    queryFn: () => api.minaJobbförfrågningar(),
+    ...gemensamt,
+  });
+  const konversationer = Array.isArray(konvData) ? konvData : [];
+  const inbjudningar = Array.isArray(inbjData) ? inbjData : [];
+  const jobbförfrågningar = Array.isArray(vantandeData) ? vantandeData : [];
+  const laddar = konvLaddar || inbjLaddar || vantandeLaddar;
+  const fel = konvFel ? felText(konvFel) : '';
 
-  useEffect(() => {
-    if (!authLaddar && inloggad && användare?.typ !== 'företag') hämta();
-  }, [authLaddar, inloggad, användare, hämta]);
+  // Invalidera de tre delade nycklarna efter en mutation (accept/avböj) eller realtidssignal.
+  const uppdatera = useCallback(() => {
+    queryClient.invalidateQueries({ queryKey: ['konversationer'] });
+    queryClient.invalidateQueries({ queryKey: ['mina-inbjudningar'] });
+    queryClient.invalidateQueries({ queryKey: ['mina-vantande'] });
+  }, [queryClient]);
 
-  useRealtidsPing(() => hämta());
+  // Coalesca realtidsskurar till en invalidering (sidan är page-scopad).
+  const uppdateraFördröjt = useFördröjdCallback(uppdatera);
+  useRealtidsPing(() => uppdateraFördröjt());
 
   const lista = useMemo(
     () =>
@@ -288,7 +302,7 @@ export default function ChattInkorg() {
       router.push(`/chatt/${svar.ansokanId}`);
     } else {
       setAvtalVäntar(true);
-      hämta();
+      uppdatera();
     }
   }
 
@@ -361,6 +375,7 @@ export default function ChattInkorg() {
                   <li key={k.id}>
                     <Link
                       href={`/chatt/${k.aktivAnsokanId}`}
+                      prefetch={false}
                       className="flex items-center gap-3 rounded-lg border border-kant bg-yta p-4 shadow-mjuk transition-shadow hover:shadow-lyft"
                     >
                       <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-primär text-[15px] font-bold text-white">
@@ -421,14 +436,14 @@ export default function ChattInkorg() {
           <div className="mt-6 space-y-3">
             {förfrågningar.map((post) =>
               post.typ === 'inbjudan' ? (
-                <InbjudanKort key={post.key} inbjudan={post.data} onAccepterad={efterAccept} onBorttagen={hämta} />
+                <InbjudanKort key={post.key} inbjudan={post.data} onAccepterad={efterAccept} onBorttagen={uppdatera} />
               ) : (
                 <JobbförfråganKort
                   key={post.key}
                   förfrågan={post.data}
                   företagNamn={post.data.företagNamn}
                   ärPrivatperson
-                  onHanterad={hämta}
+                  onHanterad={uppdatera}
                 />
               )
             )}

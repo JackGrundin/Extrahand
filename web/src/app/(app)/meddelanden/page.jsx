@@ -91,6 +91,7 @@ export default function MeddelandeInkorg() {
               <li key={k.id}>
                 <Link
                   href={`/meddelanden/${k.aktivAnsokanId}`}
+                  prefetch={false}
                   className="flex items-center gap-3 rounded-lg border border-kant bg-yta p-4 shadow-mjuk transition-shadow hover:shadow-lyft"
                 >
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-primär text-[15px] font-bold text-white">

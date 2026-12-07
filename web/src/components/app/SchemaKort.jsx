@@ -50,6 +50,7 @@ export default function SchemaKort({ schema, onÄndrad }) {
   return (
     <Link
       href={`/annonser/schema/${schema.id}`}
+      prefetch={false}
       className="relative block rounded-lg border border-kant bg-yta p-5 shadow-mjuk transition-shadow hover:shadow-lyft"
     >
       {schema.antalAnsökningar > 0 && (
