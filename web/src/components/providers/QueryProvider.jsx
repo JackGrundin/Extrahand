@@ -17,6 +17,7 @@ export function QueryProvider({ children }) {
             staleTime: 30 * 1000, // 30 s innan data räknas som inaktuell
             gcTime: 5 * 60 * 1000, // behåll oanvänd cache i 5 min
             retry: 1,
+            refetchOnWindowFocus: false, // realtid sköts av Supabase Broadcast-invalidering
           },
         },
       })
