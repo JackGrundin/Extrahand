@@ -1,4 +1,5 @@
 import './globals.css';
+import { QueryProvider } from '@/components/providers/QueryProvider';
 import { AuthProvider } from '@/context/AuthContext';
 import { RealtidsProvider } from '@/context/RealtidsContext';
 import BetaModal from '@/components/app/BetaModal';
@@ -34,22 +35,26 @@ export default function RootLayout({ children }) {
   return (
     <html lang="sv">
       <body>
-        <AuthProvider>
-          {/* Realtid (Supabase Broadcast) för hela den inloggade produkten. Providern guardar
-              på inloggad användare, så den är ofarlig på publika/utloggade sidor. Monterad här
-              (inte per route-grupp) så att både skalens badgar/toasts OCH sidornas egna
-              useRealtidsPing-anrop ligger inom samma provider. */}
-          <RealtidsProvider>
-            {children}
-            <BetaModal />
-            {/* Global betygsprompt för både företag och privatpersoner. Self-guardar på
-                inloggad användare, så den är ofarlig på publika/utloggade sidor. */}
-            <BetygsModal />
-            {/* GDPR-samtyckesbanner. Laddar Google Analytics (gtag) först när besökaren
-                godkänner – avböjer man laddas inga analys-skript. Valet sparas i localStorage. */}
-            <CookieBanner />
-          </RealtidsProvider>
-        </AuthProvider>
+        {/* React Query ytterst, så att både AuthProvider, RealtidsProvider och alla sidor
+            kan nå queryClient (useQuery/useQueryClient). */}
+        <QueryProvider>
+          <AuthProvider>
+            {/* Realtid (Supabase Broadcast) för hela den inloggade produkten. Providern guardar
+                på inloggad användare, så den är ofarlig på publika/utloggade sidor. Monterad här
+                (inte per route-grupp) så att både skalens badgar/toasts OCH sidornas egna
+                useRealtidsPing-anrop ligger inom samma provider. */}
+            <RealtidsProvider>
+              {children}
+              <BetaModal />
+              {/* Global betygsprompt för både företag och privatpersoner. Self-guardar på
+                  inloggad användare, så den är ofarlig på publika/utloggade sidor. */}
+              <BetygsModal />
+              {/* GDPR-samtyckesbanner. Laddar Google Analytics (gtag) först när besökaren
+                  godkänner – avböjer man laddas inga analys-skript. Valet sparas i localStorage. */}
+              <CookieBanner />
+            </RealtidsProvider>
+          </AuthProvider>
+        </QueryProvider>
       </body>
     </html>
   );

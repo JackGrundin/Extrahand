@@ -6,8 +6,9 @@
 // substräng mot Plats, bransch = flerval mot Kategori, min-lön mot Lon, min-dagar mot
 // antal_dagar, sortering). Backend GET /jobb har redan rensat bort schema-jobb, tillsatta
 // och passerade pass.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/context/AuthContext';
 import PrivatSkal from '@/components/privat/PrivatSkal';
 import { useJobblistaPing } from '@/context/RealtidsContext';
@@ -31,9 +32,7 @@ const SORTERINGAR = [
 export default function JobbLista() {
   const router = useRouter();
   const { laddar: authLaddar, inloggad } = useAuth();
-  const [jobb, setJobb] = useState([]);
-  const [laddar, setLaddar] = useState(true);
-  const [fel, setFel] = useState('');
+  const queryClient = useQueryClient();
 
   // Filter
   const [ort, setOrt] = useState('');
@@ -46,17 +45,16 @@ export default function JobbLista() {
   // Filterpanelen är hopfällbar på mobil (stängd från start); på desktop syns den alltid.
   const [filterÖppet, setFilterÖppet] = useState(false);
 
-  const ladda = useCallback(async () => {
-    try {
-      const lista = await api.hämtaAllaJobb();
-      setJobb(Array.isArray(lista) ? lista : []);
-      setFel('');
-    } catch (f) {
-      setFel(felText(f));
-    } finally {
-      setLaddar(false);
-    }
-  }, []);
+  // React Query cachar listan (queryKey ['jobb']). Hämtas först när auth är klar och
+  // användaren är inloggad; backend GET /jobb har redan rensat bort schema/tillsatta/passerade.
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['jobb'],
+    queryFn: () => api.hämtaAllaJobb(),
+    enabled: !authLaddar && inloggad,
+    staleTime: 2 * 60 * 1000,
+  });
+  const jobb = Array.isArray(data) ? data : [];
+  const fel = error ? felText(error) : '';
 
   // Kräver inloggning: utloggade skickas till inloggningen och tar sig tillbaka hit efteråt.
   useEffect(() => {
@@ -64,14 +62,10 @@ export default function JobbLista() {
     if (!inloggad) router.replace('/logga-in?next=/jobb');
   }, [authLaddar, inloggad, router]);
 
-  useEffect(() => {
-    if (!authLaddar && inloggad) ladda();
-  }, [authLaddar, inloggad, ladda]);
-
-  // Realtid: hämta om listan när ett jobb publiceras, ändras, tas bort eller blir
+  // Realtid: invalidera listan när ett jobb publiceras, ändras, tas bort eller blir
   // tillsatt/ledigt. Alla jobblista-signaler påverkar vilka jobb som är öppna, så ingen
   // filtrering på typ behövs.
-  useJobblistaPing(() => ladda());
+  useJobblistaPing(() => queryClient.invalidateQueries({ queryKey: ['jobb'] }));
 
   function växlaKategori(kat) {
     setValdaKategorier((prev) => {
@@ -291,7 +285,7 @@ export default function JobbLista() {
           </div>
 
           {/* Resultat */}
-          {laddar ? (
+          {isLoading ? (
             <div className="flex justify-center py-16">
               <div className="h-7 w-7 animate-spin rounded-full border-2 border-kant border-t-primär" />
             </div>

@@ -4,9 +4,10 @@
 // med status och jobbdetaljer samt möjlighet att ångra en väntande ansökan. Ligger UTANFÖR
 // (app)-gruppen med egen auth-gate (spegla min-profil). Godkända pass visas i stället på
 // /mina-pass. Filterregeln speglar appens MinaAnsokningarScreen.
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import PrivatSkal from '@/components/privat/PrivatSkal';
 import Knapp from '@/components/ui/Knapp';
 import Besked from '@/components/ui/Besked';
@@ -24,9 +25,8 @@ function detaljLänk(a) {
 export default function MinaAnsokningar() {
   const router = useRouter();
   const { laddar: authLaddar, inloggad, användare } = useAuth();
+  const queryClient = useQueryClient();
 
-  const [ansökningar, setAnsökningar] = useState([]);
-  const [laddar, setLaddar] = useState(true);
   const [fel, setFel] = useState('');
   const [ångrar, setÅngrar] = useState(null);
 
@@ -39,29 +39,28 @@ export default function MinaAnsokningar() {
     }
   }, [authLaddar, inloggad, användare, router]);
 
-  const hämta = useCallback(async () => {
-    try {
-      const data = await api.minaAnsökningar();
-      // Spegla appen: dölj godkända (visas under Mina pass) och auto-skapade pass-ansökningar.
-      const lista = (Array.isArray(data) ? data : [])
+  // React Query cachar listan (queryKey ['mina-ansokningar']). select filtrerar/sorterar
+  // vyn medan cachen håller rådata – spegla appen: dölj godkända (visas under Mina pass)
+  // och auto-skapade pass-ansökningar.
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['mina-ansokningar'],
+    queryFn: () => api.minaAnsökningar(),
+    enabled: !authLaddar && inloggad && användare?.typ !== 'företag',
+    staleTime: 30 * 1000,
+    select: (rows) =>
+      (Array.isArray(rows) ? rows : [])
         .filter((a) => a.status !== 'godkänd' && a.schemaPassId == null)
-        .sort((a, b) => new Date(b.created_at ?? 0) - new Date(a.created_at ?? 0));
-      setAnsökningar(lista);
-    } catch (f) {
-      setFel(felText(f));
-    } finally {
-      setLaddar(false);
-    }
-  }, []);
+        .sort((a, b) => new Date(b.created_at ?? 0) - new Date(a.created_at ?? 0)),
+  });
+  const ansökningar = data ?? [];
+  const hämtFel = error ? felText(error) : '';
 
-  useEffect(() => {
-    if (!authLaddar && inloggad && användare?.typ !== 'företag') hämta();
-  }, [authLaddar, inloggad, användare, hämta]);
-
-  // Realtid: hämta om listan när en ansökans status ändras (godkänd/avvisad/avhopp).
+  // Realtid: invalidera listan när en ansökans status ändras (godkänd/avvisad/avhopp).
   // Backend skickar 'pass-status' till privatpersonens privata kanal vid dessa händelser.
   useRealtidsPing((p) => {
-    if (p?.typ === 'pass-status') hämta();
+    if (p?.typ === 'pass-status') {
+      queryClient.invalidateQueries({ queryKey: ['mina-ansokningar'] });
+    }
   });
 
   async function ångra(id) {
@@ -70,7 +69,7 @@ export default function MinaAnsokningar() {
     setÅngrar(id);
     try {
       await api.ångraAnsökan(id);
-      setAnsökningar((prev) => prev.filter((a) => a.id !== id));
+      queryClient.invalidateQueries({ queryKey: ['mina-ansokningar'] });
     } catch (f) {
       setFel(felText(f));
     } finally {
@@ -78,7 +77,7 @@ export default function MinaAnsokningar() {
     }
   }
 
-  if (authLaddar || !inloggad || användare?.typ === 'företag' || laddar) {
+  if (authLaddar || !inloggad || användare?.typ === 'företag' || isLoading) {
     return (
       <PrivatSkal>
         <div className="flex min-h-[50vh] items-center justify-center">
@@ -93,7 +92,7 @@ export default function MinaAnsokningar() {
       <div className="mx-auto max-w-2xl">
           <h1 className="rubrik-l text-text">Mina ansökningar</h1>
 
-          {fel && <div className="mt-4"><Besked typ="fel">{fel}</Besked></div>}
+          {(fel || hämtFel) && <div className="mt-4"><Besked typ="fel">{fel || hämtFel}</Besked></div>}
 
           {ansökningar.length === 0 ? (
             <div className="mt-10 rounded-lg border border-kant bg-yta p-8 text-center shadow-mjuk">
