@@ -5,9 +5,10 @@
 // /logga-in?next=/jobb/<id>). Ansökningsflödet speglar web/src/app/schema/[id]/page.jsx:
 // intyga behörighetskrav + valfritt meddelande → POST /ansokningar/:jobbId. Backend är sista
 // försvaret (avtal, dubblett, tillsatt, krav).
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
+import { useQuery } from '@tanstack/react-query';
 import PrivatSkal from '@/components/privat/PrivatSkal';
 import AvtalBanner from '@/components/privat/AvtalBanner';
 import Knapp from '@/components/ui/Knapp';
@@ -29,30 +30,21 @@ export default function JobbDetalj() {
   const router = useRouter();
   const { laddar: authLaddar, inloggad, användare } = useAuth();
 
-  const [jobb, setJobb] = useState(null);
-  const [laddar, setLaddar] = useState(true);
-  const [fel, setFel] = useState('');
-
   const [meddelande, setMeddelande] = useState('');
   const [ikryssade, setIkryssade] = useState(() => new Set());
   const [ansöker, setAnsöker] = useState(false);
   const [sökt, setSökt] = useState(false);
   const [avtalFel, setAvtalFel] = useState(false);
   const [krock, setKrock] = useState(false);
+  const [ansökFel, setAnsökFel] = useState('');
 
-  const hämta = useCallback(async () => {
-    try {
-      setJobb(await api.hämtaJobb(id));
-    } catch (f) {
-      setFel(felText(f));
-    } finally {
-      setLaddar(false);
-    }
-  }, [id]);
-
-  useEffect(() => {
-    hämta();
-  }, [hämta]);
+  const { data: jobb, isLoading: laddar, error } = useQuery({
+    queryKey: ['jobb', id],
+    queryFn: () => api.hämtaJobb(id),
+    enabled: !!id,
+    staleTime: 2 * 60 * 1000,
+  });
+  const fel = ansökFel || (error ? felText(error) : '');
 
   const krav = useMemo(() => normaliseraKrav(jobb?.behorighets_krav), [jobb]);
   const allaIntygade = saknadeKrav(krav, [...ikryssade]).length === 0;
@@ -72,7 +64,7 @@ export default function JobbDetalj() {
   }
 
   async function ansök() {
-    setFel('');
+    setAnsökFel('');
     setAvtalFel(false);
     setAnsöker(true);
     try {
@@ -87,7 +79,7 @@ export default function JobbDetalj() {
       // 409 = redan sökt/tillsatt räknas också som "klar".
       if (f?.status === 409) setSökt(true);
       else if (f?.kod === 'AVTAL_EJ_GODKANT') setAvtalFel(true);
-      else setFel(felText(f));
+      else setAnsökFel(felText(f));
     } finally {
       setAnsöker(false);
     }

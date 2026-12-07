@@ -7,6 +7,7 @@
 // visas här skrivskyddat. Fakturauppgifter ändras inte via profil-API:t.
 import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Input from '@/components/ui/Input';
 import Textfält from '@/components/ui/Textfält';
 import Knapp from '@/components/ui/Knapp';
@@ -20,6 +21,7 @@ const MAX_BILD_BYTES = 3 * 1024 * 1024;
 
 export default function Profil() {
   const { uppdateraAnvändare, användare } = useAuth();
+  const queryClient = useQueryClient();
   const filInput = useRef(null);
 
   // Seed direkt från den redan hämtade profilen i AuthContext → ingen blockerande spinner
@@ -35,37 +37,40 @@ export default function Profil() {
   const [email, setEmail] = useState(användare?.email ?? '');
   const [profilBild, setProfilBild] = useState(användare?.profilBild ?? null);
 
-  const [laddar, setLaddar] = useState(!användare);
   const [sparar, setSparar] = useState(false);
   const [laddarBild, setLaddarBild] = useState(false);
   const [fel, setFel] = useState('');
   const [stadFel, setStadFel] = useState('');
   const [sparat, setSparat] = useState(false);
+  const [harSeedat, setHarSeedat] = useState(false);
   const rörd = useRef(false); // true så fort användaren redigerat ett formulärfält
 
+  // Profil via React Query (queryKey ['foretag-profil'], staleTime 10 min – ändras sällan).
+  const { data: profil, isLoading, error } = useQuery({
+    queryKey: ['foretag-profil'],
+    queryFn: () => api.hämtaProfil(),
+    staleTime: 10 * 60 * 1000,
+  });
+  const hämtFel = error ? felText(error) : '';
+  const laddar = !användare && !profil;
+
+  // Seeda EN gång när profilen kommit: namn/email/bild sätts alltid, men formuläret skrivs
+  // bara över om användaren inte redan börjat redigera (bevarar pågående ändringar).
   useEffect(() => {
-    (async () => {
-      try {
-        const p = await api.hämtaProfil();
-        setNamn(p.namn ?? '');
-        setEmail(p.email ?? '');
-        setProfilBild(p.profilBild ?? null);
-        // Skriv bara över formuläret om användaren inte redan börjat redigera.
-        if (!rörd.current) {
-          setForm({
-            beskrivning: p.beskrivning ?? '',
-            bransch: p.bransch ?? '',
-            stad: p.stad ?? '',
-            hemsida: p.hemsida ?? '',
-          });
-        }
-      } catch (f) {
-        setFel(felText(f));
-      } finally {
-        setLaddar(false);
-      }
-    })();
-  }, []);
+    if (!profil || harSeedat) return;
+    setNamn(profil.namn ?? '');
+    setEmail(profil.email ?? '');
+    setProfilBild(profil.profilBild ?? null);
+    if (!rörd.current) {
+      setForm({
+        beskrivning: profil.beskrivning ?? '',
+        bransch: profil.bransch ?? '',
+        stad: profil.stad ?? '',
+        hemsida: profil.hemsida ?? '',
+      });
+    }
+    setHarSeedat(true);
+  }, [profil, harSeedat]);
 
   function sätt(nyckel, värde) {
     rörd.current = true;
@@ -92,6 +97,7 @@ export default function Profil() {
         stad: form.stad,
         hemsida: form.hemsida,
       });
+      queryClient.invalidateQueries({ queryKey: ['foretag-profil'] });
       setSparat(true);
     } catch (f) {
       setFel(felText(f));
@@ -122,6 +128,7 @@ export default function Profil() {
       const visningsUrl = url ? `${url}?t=${Date.now()}` : url;
       setProfilBild(visningsUrl);
       uppdateraAnvändare({ profilBild: visningsUrl });
+      queryClient.invalidateQueries({ queryKey: ['foretag-profil'] });
     } catch (f) {
       setFel(felText(f));
     } finally {
@@ -143,7 +150,7 @@ export default function Profil() {
       <h1 className="rubrik-l text-text">Företagsprofil</h1>
       <p className="mt-1 text-[15px] text-text-dämpad">Det här ser sökande när de tittar på era annonser.</p>
 
-      {fel && <Besked typ="fel">{fel}</Besked>}
+      {(fel || hämtFel) && <Besked typ="fel">{fel || hämtFel}</Besked>}
       {sparat && <Besked typ="framgång">Profilen är sparad.</Besked>}
 
       <form onSubmit={spara} className="mt-6">

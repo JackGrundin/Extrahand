@@ -7,9 +7,9 @@
 // privatperson → /jobb, admin → /admin) och wrappar sidan i AppSkal – därför behövs inget
 // eget skal eller egen auth-gate här. Datan kommer från den delade profil-endpointen
 // (GET /users/:id/profil) + betyg (GET /betyg/anvandare/:id).
-import { useCallback, useEffect, useState } from 'react';
 import Image from 'next/image';
 import { useParams, useRouter } from 'next/navigation';
+import { useQuery } from '@tanstack/react-query';
 import Besked from '@/components/ui/Besked';
 import BetygsSektion from '@/components/BetygsSektion';
 import { api, felText } from '@/lib/api';
@@ -29,31 +29,21 @@ export default function SökandeProfil() {
   const { id } = useParams();
   const router = useRouter();
 
-  const [profil, setProfil] = useState(null);
-  const [betyg, setBetyg] = useState(null);
-  const [laddar, setLaddar] = useState(true);
-  const [fel, setFel] = useState('');
-
-  const hämta = useCallback(async () => {
-    try {
-      const data = await api.hämtaAnvändareProfil(id);
-      setProfil(data);
-      // Betyg i egen try/catch – ett betygsfel får inte sänka hela profilen.
-      try {
-        setBetyg(await api.hämtaBetyg(id));
-      } catch {
-        setBetyg(null);
-      }
-    } catch (f) {
-      setFel(felText(f));
-    } finally {
-      setLaddar(false);
-    }
-  }, [id]);
-
-  useEffect(() => {
-    hämta();
-  }, [hämta]);
+  const { data: profil, isLoading: laddar, error } = useQuery({
+    queryKey: ['sokande', id],
+    queryFn: () => api.hämtaAnvändareProfil(id),
+    enabled: !!id,
+    staleTime: 2 * 60 * 1000,
+  });
+  // Betyg som egen fråga – fail-silent (ett betygsfel får inte sänka hela profilen).
+  const { data: betyg = null } = useQuery({
+    queryKey: ['sokande-betyg', id],
+    queryFn: () => api.hämtaBetyg(id),
+    enabled: !!id,
+    staleTime: 2 * 60 * 1000,
+    retry: false,
+  });
+  const fel = error ? felText(error) : '';
 
   if (laddar) {
     return (

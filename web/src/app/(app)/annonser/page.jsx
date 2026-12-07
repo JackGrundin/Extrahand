@@ -2,13 +2,13 @@
 
 // Mina annonser: tre flikar som speglar appens MinaJobbScreen – Pass (aktiva enstaka jobb,
 // med pass som behöver avslutas pinnade överst), Scheman och Historik (tidrapporter).
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Besked from '@/components/ui/Besked';
 import JobbKort from '@/components/app/JobbKort';
 import SchemaKort from '@/components/app/SchemaKort';
-import { api } from '@/lib/api';
-import { useCachadData } from '@/lib/dataCache';
+import { api, felText } from '@/lib/api';
 import { useFördröjdCallback } from '@/lib/useFordrojdCallback';
 import { useRealtidsPing } from '@/context/RealtidsContext';
 import { behöverAvslutas } from '@/utils/datumHelper';
@@ -37,19 +37,30 @@ export default function MinaAnnonser() {
   const [flik, setFlik] = useState('pass');
   const [klart, setKlart] = useState('');
 
-  // Cachad payload: back-navigering till annonserna visar senaste datan direkt i stället
-  // för fyra nya parallella anrop. Realtids-ping tvingar en färsk omhämtning.
-  const { data, fel, laddar, uppdatera } = useCachadData('annonser', () =>
-    Promise.all([
-      api.minaJobb(),
-      api.minaTidigareJobb(),
-      api.minaScheman(),
-      api.tidrapporterFörFöretag(),
-    ]).then(([jobb, tidigare, scheman, rapporter]) => ({ jobb, tidigare, scheman, rapporter }))
-  );
+  // Delade React Query-hämtningar (per endpoint-nyckel → delas med oversikt/avsluta, körs
+  // inte om vid navigering). Rekonstruerar samma `data`-form som sidan konsumerar nedan.
+  const queryClient = useQueryClient();
+  const gemensamt = { staleTime: 60 * 1000 };
+  const jobbQ = useQuery({ queryKey: ['foretag-jobb'], queryFn: () => api.minaJobb(), ...gemensamt });
+  const tidigareQ = useQuery({ queryKey: ['foretag-tidigare-jobb'], queryFn: () => api.minaTidigareJobb(), ...gemensamt });
+  const schemanQ = useQuery({ queryKey: ['foretag-scheman'], queryFn: () => api.minaScheman(), ...gemensamt });
+  const rapporterQ = useQuery({ queryKey: ['foretag-tidrapporter'], queryFn: () => api.tidrapporterFörFöretag(), ...gemensamt });
+  const laddar = jobbQ.isLoading || tidigareQ.isLoading || schemanQ.isLoading || rapporterQ.isLoading;
+  const felQ = [jobbQ, tidigareQ, schemanQ, rapporterQ].find((q) => q.error)?.error;
+  const fel = felQ ? felText(felQ) : '';
+  const data = laddar
+    ? null
+    : { jobb: jobbQ.data, tidigare: tidigareQ.data, scheman: schemanQ.data, rapporter: rapporterQ.data };
 
-  // Realtid: hämta om annonserna när en ansökan kommer in eller en tidrapport ändras.
-  // Filtrera på typ och coalesca skurar (fyra parallella anrop; meddelande-pings är frekventa).
+  // Invalidera de fyra delade nycklarna (efter en ändring i ett kort eller en realtidssignal).
+  const uppdatera = useCallback(() => {
+    ['foretag-jobb', 'foretag-tidigare-jobb', 'foretag-scheman', 'foretag-tidrapporter'].forEach((k) =>
+      queryClient.invalidateQueries({ queryKey: [k] }),
+    );
+  }, [queryClient]);
+
+  // Realtid: uppdatera annonserna när en ansökan kommer in eller en tidrapport ändras.
+  // Filtrera på typ och coalesca skurar (meddelande-pings är frekventa).
   const uppdateraFördröjt = useFördröjdCallback(uppdatera);
   useRealtidsPing((p) => {
     if (p?.typ === 'ansokan' || p?.typ === 'tidrapport') uppdateraFördröjt();

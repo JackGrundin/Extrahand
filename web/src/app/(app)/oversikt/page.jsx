@@ -8,10 +8,10 @@
 import { Suspense, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
+import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '@/context/AuthContext';
 import Besked from '@/components/ui/Besked';
 import { api, felText } from '@/lib/api';
-import { useCachadData } from '@/lib/dataCache';
 import { behöverAvslutas, förstaArbetsdatum, formatDagDatum, formatPeriod, parsaArbetstider } from '@/utils/datumHelper';
 
 // accent styr en tunn färgad topplist som drar ögat till det som kräver handling.
@@ -75,23 +75,30 @@ function ÖversiktInnehåll() {
 
   const [uppgraderingsfel, setUppgraderingsfel] = useState('');
 
-  // Cachad payload: back-navigering till dashboarden visar senaste datan direkt i stället
-  // för fem nya parallella anrop varje gång.
-  const { data, fel } = useCachadData('oversikt', () =>
-    Promise.all([
-      api.minaJobb(),
-      api.minaScheman(),
-      api.minaTidigareJobb(),
-      api.tidrapporterFörFöretag(),
-      api.prenumerationStatus().catch(() => null),
-    ]).then(([jobb, scheman, tidigare, rapporter, prenumeration]) => ({
-      jobb,
-      scheman,
-      tidigare,
-      rapporter,
-      prenumeration,
-    }))
-  );
+  // Delade React Query-hämtningar (per endpoint-nyckel → delas med annonser/avsluta, körs
+  // inte om vid navigering). Rekonstruerar samma `data`-form som härledd-memon konsumerar.
+  const gemensamt = { staleTime: 60 * 1000 };
+  const jobbQ = useQuery({ queryKey: ['foretag-jobb'], queryFn: () => api.minaJobb(), ...gemensamt });
+  const schemanQ = useQuery({ queryKey: ['foretag-scheman'], queryFn: () => api.minaScheman(), ...gemensamt });
+  const tidigareQ = useQuery({ queryKey: ['foretag-tidigare-jobb'], queryFn: () => api.minaTidigareJobb(), ...gemensamt });
+  const rapporterQ = useQuery({ queryKey: ['foretag-tidrapporter'], queryFn: () => api.tidrapporterFörFöretag(), ...gemensamt });
+  const prenQ = useQuery({
+    queryKey: ['prenumeration'],
+    queryFn: () => api.prenumerationStatus().catch(() => null),
+    ...gemensamt,
+  });
+  const klar = !jobbQ.isLoading && !schemanQ.isLoading && !tidigareQ.isLoading && !rapporterQ.isLoading;
+  const felQ = [jobbQ, schemanQ, tidigareQ, rapporterQ].find((q) => q.error)?.error;
+  const fel = felQ ? felText(felQ) : '';
+  const data = klar
+    ? {
+        jobb: jobbQ.data,
+        scheman: schemanQ.data,
+        tidigare: tidigareQ.data,
+        rapporter: rapporterQ.data,
+        prenumeration: prenQ.data,
+      }
+    : null;
 
   const härledd = useMemo(() => {
     if (!data) return null;
@@ -276,6 +283,7 @@ function ÖversiktInnehåll() {
                   <li key={p.id}>
                     <Link
                       href="/avsluta"
+                      prefetch={false}
                       className="flex items-center justify-between rounded-lg border border-kant bg-yta p-4 shadow-mjuk transition-shadow hover:shadow-lyft"
                     >
                       <div className="min-w-0">
@@ -314,6 +322,7 @@ function ÖversiktInnehåll() {
                   <li key={a.id}>
                     <Link
                       href={a.länk}
+                      prefetch={false}
                       className="flex items-center justify-between rounded-lg border border-kant bg-yta p-4 shadow-mjuk transition-shadow hover:shadow-lyft"
                     >
                       <div className="min-w-0">

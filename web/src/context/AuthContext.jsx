@@ -18,7 +18,6 @@ import {
   hämtaToken,
   lyssnaPåAuthFel,
 } from '@/lib/api';
-import { rensaCache } from '@/lib/dataCache';
 
 const AuthContext = createContext(null);
 
@@ -28,11 +27,11 @@ export function AuthProvider({ children }) {
 
   const loggaUt = useCallback(() => {
     rensaToken();
-    rensaCache(); // töm den sidcachade datan så inget läcker till nästa konto
     setAnvändare(null);
-    // Hård omladdning garanterar att ALL state (context, cachning) rensas – säkrare än
-    // router.push, och täcker även publika sidor utan egen route-guard. rensaToken() körs
+    // Hård omladdning garanterar att ALL state (context, React Query-cache) rensas – säkrare
+    // än router.push, och täcker även publika sidor utan egen route-guard. rensaToken() körs
     // först, så efter omladdningen finns ingen token → inget profil-anrop → ingen 401-loop.
+    // (Den gamla in-memory-cachen är borttagen; omladdningen tömmer allt.)
     if (typeof window !== 'undefined') window.location.href = '/';
   }, []);
 

@@ -6,10 +6,11 @@
 // (app)-gruppen (som gatear till företag) och har en egen auth-gate – samma mönster som
 // min-profil/page.jsx. Profil-endpointen (GET /users/:id/profil) kräver inloggning och
 // delas med privatpersoners profiler, så sidan kräver inloggning.
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
+import { useQuery } from '@tanstack/react-query';
 import PrivatSkal from '@/components/privat/PrivatSkal';
 import Besked from '@/components/ui/Besked';
 import BetygsSektion from '@/components/BetygsSektion';
@@ -21,11 +22,6 @@ export default function FöretagsProfil() {
   const router = useRouter();
   const { laddar: authLaddar, inloggad } = useAuth();
 
-  const [profil, setProfil] = useState(null);
-  const [betyg, setBetyg] = useState(null);
-  const [laddar, setLaddar] = useState(true);
-  const [fel, setFel] = useState('');
-
   // Auth-gate: utloggad → inloggning med next tillbaka hit (profil-endpointen kräver JWT).
   useEffect(() => {
     if (authLaddar) return;
@@ -34,26 +30,23 @@ export default function FöretagsProfil() {
     }
   }, [authLaddar, inloggad, id, router]);
 
-  const hämta = useCallback(async () => {
-    try {
-      const data = await api.hämtaAnvändareProfil(id);
-      setProfil(data);
-      // Betyg i egen try/catch – får inte sänka hela sidan.
-      try {
-        setBetyg(await api.hämtaBetyg(id));
-      } catch {
-        setBetyg(null);
-      }
-    } catch (f) {
-      setFel(felText(f));
-    } finally {
-      setLaddar(false);
-    }
-  }, [id]);
-
-  useEffect(() => {
-    if (!authLaddar && inloggad) hämta();
-  }, [authLaddar, inloggad, hämta]);
+  const aktiverad = !authLaddar && inloggad && !!id;
+  const { data: profil, isLoading, error } = useQuery({
+    queryKey: ['foretag', id],
+    queryFn: () => api.hämtaAnvändareProfil(id),
+    enabled: aktiverad,
+    staleTime: 2 * 60 * 1000,
+  });
+  // Betyg som egen fråga – fail-silent (ett betygsfel får inte sänka hela sidan).
+  const { data: betyg = null } = useQuery({
+    queryKey: ['foretag-betyg', id],
+    queryFn: () => api.hämtaBetyg(id),
+    enabled: aktiverad,
+    staleTime: 2 * 60 * 1000,
+    retry: false,
+  });
+  const fel = error ? felText(error) : '';
+  const laddar = isLoading;
 
   // Medan auth kontrolleras / vi omdirigerar bort en utloggad: visa bara spinnern.
   if (authLaddar || !inloggad || laddar) {

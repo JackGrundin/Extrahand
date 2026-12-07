@@ -4,40 +4,38 @@
 // någon blev godkänd, men ingen tidrapport finns än) och låter företaget stänga vart och
 // ett – fylla i jobbade timmar via AvslutaPassModal. Härledningen är EXAKT densamma som
 // dashboardens "Pass att avsluta" och appens AttAvslutaContext.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Besked from '@/components/ui/Besked';
 import AvslutaPassModal from '@/components/app/AvslutaPassModal';
 import { api, felText } from '@/lib/api';
 import { behöverAvslutas, parsaArbetstider, formatDagDatum } from '@/utils/datumHelper';
 
 export default function AvslutaPass() {
-  const [data, setData] = useState(null);
-  const [fel, setFel] = useState('');
-  const [laddar, setLaddar] = useState(true);
+  const queryClient = useQueryClient();
   // Vilket jobb vi håller på att avsluta + dess godkända ansökan.
   const [valt, setValt] = useState(null); // { jobb, ansokanId }
   const [öppnar, setÖppnar] = useState(null); // jobb-id som vi hämtar ansökan för
+  const [fel, setFel] = useState('');
 
-  const hämta = useCallback(async () => {
-    setFel('');
-    try {
-      const [jobb, tidigare, rapporter] = await Promise.all([
-        api.minaJobb(),
-        api.minaTidigareJobb(),
-        api.tidrapporterFörFöretag(),
-      ]);
-      setData({ jobb, tidigare, rapporter });
-    } catch (f) {
-      setFel(felText(f));
-    } finally {
-      setLaddar(false);
-    }
-  }, []);
+  // Delade React Query-hämtningar (samma nycklar som oversikt/annonser → dedupliceras).
+  const gemensamt = { staleTime: 60 * 1000 };
+  const jobbQ = useQuery({ queryKey: ['foretag-jobb'], queryFn: () => api.minaJobb(), ...gemensamt });
+  const tidigareQ = useQuery({ queryKey: ['foretag-tidigare-jobb'], queryFn: () => api.minaTidigareJobb(), ...gemensamt });
+  const rapporterQ = useQuery({ queryKey: ['foretag-tidrapporter'], queryFn: () => api.tidrapporterFörFöretag(), ...gemensamt });
+  const laddar = jobbQ.isLoading || tidigareQ.isLoading || rapporterQ.isLoading;
+  const felQ = [jobbQ, tidigareQ, rapporterQ].find((q) => q.error)?.error;
+  const hämtFel = felQ ? felText(felQ) : '';
+  const data = laddar ? null : { jobb: jobbQ.data, tidigare: tidigareQ.data, rapporter: rapporterQ.data };
 
-  useEffect(() => {
-    hämta();
-  }, [hämta]);
+  // Efter att ett pass avslutats: invalidera de delade nycklarna så listan (och
+  // oversikt/annonser) räknar om.
+  const uppdatera = useCallback(() => {
+    ['foretag-jobb', 'foretag-tidigare-jobb', 'foretag-tidrapporter'].forEach((k) =>
+      queryClient.invalidateQueries({ queryKey: [k] }),
+    );
+  }, [queryClient]);
 
   const attAvsluta = useMemo(() => {
     if (!data) return [];
@@ -82,7 +80,7 @@ export default function AvslutaPass() {
         Fyll i jobbade timmar så skapas tidrapporten. Beloppet räknas ut automatiskt.
       </p>
 
-      {fel && <Besked typ="fel">{fel}</Besked>}
+      {(fel || hämtFel) && <Besked typ="fel">{fel || hämtFel}</Besked>}
 
       {laddar ? (
         <div className="flex justify-center py-20">
@@ -125,7 +123,7 @@ export default function AvslutaPass() {
           onStäng={() => setValt(null)}
           onKlar={() => {
             setValt(null);
-            hämta();
+            uppdatera();
           }}
         />
       )}

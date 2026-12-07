@@ -4,8 +4,9 @@
 // vem) och vilka som väntar på personal, via GET /api/scheman/kalender (schemapass +
 // godkända enstaka pass, inkl. obemannade). Hämtar tre månader åt gången kring den visade
 // månaden så grannmånadernas data redan finns vid månadsbyte. Refetchar vid realtidsping.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Besked from '@/components/ui/Besked';
 import MånadsKalender from '@/components/app/MånadsKalender';
 import VeckoRutnät, { måndagIVeckan } from '@/components/app/VeckoRutnät';
@@ -49,9 +50,7 @@ export default function Kalender() {
   const [valtDatum, setValtDatum] = useState(datumTillIso(idag));
   const [läge, setLäge] = useState('kalender'); // 'kalender' | 'vecka'
   const [valdVecka, setValdVecka] = useState(() => måndagIVeckan(idag));
-  const [pass, setPass] = useState([]);
-  const [fel, setFel] = useState('');
-  const [laddar, setLaddar] = useState(true);
+  const queryClient = useQueryClient();
   // Frånvaropasset företaget söker ersättare till (öppnar HittaErsättareModal).
   const [ersättarePass, setErsättarePass] = useState(null);
 
@@ -81,30 +80,27 @@ export default function Kalender() {
     setVy({ år: nyMåndag.getFullYear(), månad: nyMåndag.getMonth() });
   };
 
-  const hämta = useCallback(async () => {
-    setFel('');
-    try {
-      // Första dagen i föregående månad → sista dagen i nästa.
-      const från = datumTillIso(new Date(vy.år, vy.månad - 1, 1));
-      const till = datumTillIso(new Date(vy.år, vy.månad + 2, 0));
-      const data = await api.schemaKalender(från, till);
-      setPass(Array.isArray(data) ? data : []);
-    } catch (f) {
-      setFel(f?.message || 'Kunde inte hämta kalendern');
-    } finally {
-      setLaddar(false);
-    }
-  }, [vy.år, vy.månad]);
-
-  useEffect(() => {
-    hämta();
-  }, [hämta]);
+  // Hämta tre månader kring den visade månaden. Datumen ligger i queryKey, så ett månadsbyte
+  // ger en egen cache-post (grannmånader cachas) och hämtar om automatiskt.
+  // Första dagen i föregående månad → sista dagen i nästa.
+  const från = datumTillIso(new Date(vy.år, vy.månad - 1, 1));
+  const till = datumTillIso(new Date(vy.år, vy.månad + 2, 0));
+  const { data, isLoading: laddar, error } = useQuery({
+    queryKey: ['foretag-kalender', från, till],
+    queryFn: () => api.schemaKalender(från, till),
+    staleTime: 60 * 1000,
+  });
+  const pass = Array.isArray(data) ? data : [];
+  const fel = error ? error?.message || 'Kunde inte hämta kalendern' : '';
 
   // Bara bemanningspåverkande signaler: en godkänd/återtagen/avhoppad plats (pass-status)
-  // eller en ny ansökan. Tidrapporter/meddelanden/betyg rör inte kalendern. Coalesca skurar.
-  const hämtaFördröjt = useFördröjdCallback(hämta);
+  // eller en ny ansökan. Tidrapporter/meddelanden/betyg rör inte kalendern. Coalesca skurar;
+  // prefix-invalidering träffar alla månadsvyer.
+  const invalideraKalender = useFördröjdCallback(() =>
+    queryClient.invalidateQueries({ queryKey: ['foretag-kalender'] }),
+  );
   useRealtidsPing((p) => {
-    if (p?.typ === 'pass-status' || p?.typ === 'ansokan') hämtaFördröjt();
+    if (p?.typ === 'pass-status' || p?.typ === 'ansokan') invalideraKalender();
   });
 
   const passPerDatum = useMemo(() => {
@@ -272,7 +268,7 @@ export default function Kalender() {
                     return (
                       <li key={`${p.titel}-${p.starttid}-${i}`}>
                         {p.typ === 'schema' && p.schemaId ? (
-                          <Link href={`/annonser/schema/${p.schemaId}`} className="block transition-opacity hover:opacity-80">
+                          <Link href={`/annonser/schema/${p.schemaId}`} prefetch={false} className="block transition-opacity hover:opacity-80">
                             {rad}
                           </Link>
                         ) : (
@@ -293,7 +289,10 @@ export default function Kalender() {
       <HittaErsättareModal
         öppen={!!ersättarePass}
         onStäng={() => setErsättarePass(null)}
-        onKlar={() => { setErsättarePass(null); hämta(); }}
+        onKlar={() => {
+          setErsättarePass(null);
+          queryClient.invalidateQueries({ queryKey: ['foretag-kalender'] });
+        }}
         data={ersättarePass}
       />
     </div>
