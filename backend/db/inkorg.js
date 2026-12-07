@@ -79,96 +79,104 @@ async function titlarPerAnsökan(ansokanIds) {
 // Bygger företagets åtgärdslista: tidrapporter att godkänna, bestridanden att korrigera
 // och nya ansökningar per annons-jobb.
 async function inkorgFöretag(företagId) {
-  // 1 + 2: väntande och bestridda tidrapporter i ett svep (tidrapporter bär foretag_id).
-  // 'godkänd' hämtas bara för existenskontrollen nedan – den ger inga egna inkorgsposter.
-  const { data: rapporter, error: rapportFel } = await supabase
-    .from('tidrapporter')
-    .select('ansokan_id, status, eskalerad, auto_skapad, created_at, bestridd_at')
-    .eq('foretag_id', företagId)
-    .in('status', ['väntar', 'bestridd', 'godkänd']);
-  if (rapportFel) throw rapportFel;
+  // Två oberoende grenar: (A) tidrapporter/bestridanden, (B) nya ansökningar per annons.
+  // Kör parallellt – svarstiden blir den långsammaste grenen i stället för summan. Ordningen
+  // i slut-concat bevaras, så svaret är identiskt med den tidigare sekventiella varianten.
+  const [{ tidrapportPoster, bestridandePoster }, ansökningsPoster] = await Promise.all([
+    // Gren A – väntande och bestridda tidrapporter i ett svep (tidrapporter bär foretag_id).
+    // 'godkänd' hämtas bara för existenskontrollen nedan – den ger inga egna inkorgsposter.
+    (async () => {
+      const { data: rapporter, error: rapportFel } = await supabase
+        .from('tidrapporter')
+        .select('ansokan_id, status, eskalerad, auto_skapad, created_at, bestridd_at')
+        .eq('foretag_id', företagId)
+        .in('status', ['väntar', 'bestridd', 'godkänd']);
+      if (rapportFel) throw rapportFel;
 
-  const väntande = (rapporter || []).filter(r => r.status === 'väntar' && r.auto_skapad === true);
+      const väntande = (rapporter || []).filter(r => r.status === 'väntar' && r.auto_skapad === true);
 
-  // En ansökan är "redan hanterad" om den har en väntande eller godkänd rapport – då är ett
-  // äldre bestridande ersatt av en korrigering (ny rad på samma ansokan_id) och ska inte
-  // längre visas. Motsvarar SQL:ens NOT EXISTS (status IN ('väntar','godkänd') AND id != t.id);
-  // en bestridd rad har aldrig själv status väntar/godkänd, så id-villkoret är alltid uppfyllt.
-  const hanteradeAnsökningar = new Set(
-    (rapporter || [])
-      .filter(r => r.status === 'väntar' || r.status === 'godkänd')
-      .map(r => r.ansokan_id)
-  );
+      // En ansökan är "redan hanterad" om den har en väntande eller godkänd rapport – då är ett
+      // äldre bestridande ersatt av en korrigering (ny rad på samma ansokan_id) och ska inte
+      // längre visas. Motsvarar SQL:ens NOT EXISTS (status IN ('väntar','godkänd') AND id != t.id);
+      // en bestridd rad har aldrig själv status väntar/godkänd, så id-villkoret är alltid uppfyllt.
+      const hanteradeAnsökningar = new Set(
+        (rapporter || [])
+          .filter(r => r.status === 'väntar' || r.status === 'godkänd')
+          .map(r => r.ansokan_id)
+      );
 
-  const bestridda = (rapporter || []).filter(
-    r => r.status === 'bestridd'
-      && r.eskalerad === false
-      && !hanteradeAnsökningar.has(r.ansokan_id)
-  );
+      const bestridda = (rapporter || []).filter(
+        r => r.status === 'bestridd'
+          && r.eskalerad === false
+          && !hanteradeAnsökningar.has(r.ansokan_id)
+      );
 
-  const titlar = await titlarPerAnsökan([...väntande, ...bestridda].map(r => r.ansokan_id));
+      const titlar = await titlarPerAnsökan([...väntande, ...bestridda].map(r => r.ansokan_id));
 
-  const tidrapportPoster = väntande.map(r => ({
-    typ: 'tidrapport',
-    titel: titlar[r.ansokan_id]?.titel ?? 'Tidrapport',
-    undertext: 'Godkänn tidrapport',
-    ansokanId: r.ansokan_id,
-    jobbId: null,
-    schemaId: titlar[r.ansokan_id]?.schemaId ?? null,
-    annonsAnsokanId: titlar[r.ansokan_id]?.annonsAnsokanId ?? null,
-    skapad_at: r.created_at ?? null,
-  }));
-
-  const bestridandePoster = bestridda.map(r => ({
-    typ: 'bestridande',
-    titel: titlar[r.ansokan_id]?.titel ?? 'Tidrapport',
-    undertext: 'Tidrapporten är bestridd – skicka korrigerad',
-    ansokanId: r.ansokan_id,
-    jobbId: null,
-    schemaId: titlar[r.ansokan_id]?.schemaId ?? null,
-    annonsAnsokanId: titlar[r.ansokan_id]?.annonsAnsokanId ?? null,
-    skapad_at: r.bestridd_at ?? r.created_at ?? null,
-  }));
-
-  // 3: nya ansökningar grupperade per annons-jobb. Pass-jobben (schema_pass_id satt)
-  // bär aldrig ansökningar, så .is('schema_pass_id', null) täcker både enstaka pass och
-  // schemats annons-jobb.
-  const { data: annonsJobb, error: jobbFel } = await supabase
-    .from('Jobb')
-    .select('id, Titel, schema_id')
-    .eq('Foretag_id', företagId)
-    .is('schema_pass_id', null);
-  if (jobbFel) throw jobbFel;
-
-  let ansökningsPoster = [];
-  if (annonsJobb && annonsJobb.length) {
-    const jobbMap = Object.fromEntries(annonsJobb.map(j => [j.id, j]));
-    const ansökningar = await hämtaIBitar(annonsJobb.map(j => j.id), bit =>
-      supabase.from('ansokningar').select('jobb_id, created_at').eq('status', 'väntande').in('jobb_id', bit));
-
-    const antalPerJobb = new Map();
-    const senastePerJobb = new Map();
-    for (const a of ansökningar) {
-      antalPerJobb.set(a.jobb_id, (antalPerJobb.get(a.jobb_id) || 0) + 1);
-      const nuvarande = senastePerJobb.get(a.jobb_id);
-      if (a.created_at && (!nuvarande || a.created_at > nuvarande)) {
-        senastePerJobb.set(a.jobb_id, a.created_at);
-      }
-    }
-
-    ansökningsPoster = [...antalPerJobb.entries()].map(([jobbId, antal]) => {
-      const j = jobbMap[jobbId];
       return {
-        typ: 'ansokningar',
-        titel: j?.Titel ?? 'Annons',
-        undertext: `${antal} ny${antal === 1 ? ' ansökan' : 'a ansökningar'}`,
-        ansokanId: null,
-        jobbId,
-        schemaId: j?.schema_id ?? null,
-        skapad_at: senastePerJobb.get(jobbId) ?? null,
+        tidrapportPoster: väntande.map(r => ({
+          typ: 'tidrapport',
+          titel: titlar[r.ansokan_id]?.titel ?? 'Tidrapport',
+          undertext: 'Godkänn tidrapport',
+          ansokanId: r.ansokan_id,
+          jobbId: null,
+          schemaId: titlar[r.ansokan_id]?.schemaId ?? null,
+          annonsAnsokanId: titlar[r.ansokan_id]?.annonsAnsokanId ?? null,
+          skapad_at: r.created_at ?? null,
+        })),
+        bestridandePoster: bestridda.map(r => ({
+          typ: 'bestridande',
+          titel: titlar[r.ansokan_id]?.titel ?? 'Tidrapport',
+          undertext: 'Tidrapporten är bestridd – skicka korrigerad',
+          ansokanId: r.ansokan_id,
+          jobbId: null,
+          schemaId: titlar[r.ansokan_id]?.schemaId ?? null,
+          annonsAnsokanId: titlar[r.ansokan_id]?.annonsAnsokanId ?? null,
+          skapad_at: r.bestridd_at ?? r.created_at ?? null,
+        })),
       };
-    });
-  }
+    })(),
+
+    // Gren B – nya ansökningar grupperade per annons-jobb. Pass-jobben (schema_pass_id satt)
+    // bär aldrig ansökningar, så .is('schema_pass_id', null) täcker både enstaka pass och
+    // schemats annons-jobb.
+    (async () => {
+      const { data: annonsJobb, error: jobbFel } = await supabase
+        .from('Jobb')
+        .select('id, Titel, schema_id')
+        .eq('Foretag_id', företagId)
+        .is('schema_pass_id', null);
+      if (jobbFel) throw jobbFel;
+      if (!annonsJobb || !annonsJobb.length) return [];
+
+      const jobbMap = Object.fromEntries(annonsJobb.map(j => [j.id, j]));
+      const ansökningar = await hämtaIBitar(annonsJobb.map(j => j.id), bit =>
+        supabase.from('ansokningar').select('jobb_id, created_at').eq('status', 'väntande').in('jobb_id', bit));
+
+      const antalPerJobb = new Map();
+      const senastePerJobb = new Map();
+      for (const a of ansökningar) {
+        antalPerJobb.set(a.jobb_id, (antalPerJobb.get(a.jobb_id) || 0) + 1);
+        const nuvarande = senastePerJobb.get(a.jobb_id);
+        if (a.created_at && (!nuvarande || a.created_at > nuvarande)) {
+          senastePerJobb.set(a.jobb_id, a.created_at);
+        }
+      }
+
+      return [...antalPerJobb.entries()].map(([jobbId, antal]) => {
+        const j = jobbMap[jobbId];
+        return {
+          typ: 'ansokningar',
+          titel: j?.Titel ?? 'Annons',
+          undertext: `${antal} ny${antal === 1 ? ' ansökan' : 'a ansökningar'}`,
+          ansokanId: null,
+          jobbId,
+          schemaId: j?.schema_id ?? null,
+          skapad_at: senastePerJobb.get(jobbId) ?? null,
+        };
+      });
+    })(),
+  ]);
 
   return [...tidrapportPoster, ...bestridandePoster, ...ansökningsPoster];
 }
@@ -176,63 +184,73 @@ async function inkorgFöretag(företagId) {
 // Bygger privatpersonens åtgärdslista: tidrapporter att bekräfta, obetygsatta pass och
 // (om det saknas) avtal att godkänna.
 async function inkorgPrivatperson(användareId) {
-  // 1: auto-skapade tidrapporter som väntar på bekräftelse (tidrapporter bär anvandare_id).
-  const { data: rapporter, error: rapportFel } = await supabase
-    .from('tidrapporter')
-    .select('ansokan_id, created_at')
-    .eq('anvandare_id', användareId)
-    .eq('status', 'väntar')
-    .eq('auto_skapad', true);
-  if (rapportFel) throw rapportFel;
+  // De sex grenarna är oberoende av varandra – kör dem parallellt så svarstiden blir den
+  // långsammaste grenen i stället för summan. Ordningen i arrayen (och i slut-concat nedan)
+  // bevaras, så svaret är identiskt med den tidigare sekventiella varianten.
+  const [tidrapportPoster, betygsPoster, godkändaPoster, inbjudningsPoster, förfråganPoster, avtalPoster] =
+    await Promise.all([
+      // 1: auto-skapade tidrapporter som väntar på bekräftelse (tidrapporter bär anvandare_id).
+      (async () => {
+        const { data: rapporter, error: rapportFel } = await supabase
+          .from('tidrapporter')
+          .select('ansokan_id, created_at')
+          .eq('anvandare_id', användareId)
+          .eq('status', 'väntar')
+          .eq('auto_skapad', true);
+        if (rapportFel) throw rapportFel;
 
-  const titlar = await titlarPerAnsökan((rapporter || []).map(r => r.ansokan_id));
-  const tidrapportPoster = (rapporter || []).map(r => ({
-    typ: 'tidrapport',
-    titel: titlar[r.ansokan_id]?.titel ?? 'Tidrapport',
-    undertext: 'Bekräfta arbetstid',
-    ansokanId: r.ansokan_id,
-    jobbId: null,
-    schemaId: titlar[r.ansokan_id]?.schemaId ?? null,
-    annonsAnsokanId: titlar[r.ansokan_id]?.annonsAnsokanId ?? null,
-    skapad_at: r.created_at ?? null,
-  }));
+        const titlar = await titlarPerAnsökan((rapporter || []).map(r => r.ansokan_id));
+        return (rapporter || []).map(r => ({
+          typ: 'tidrapport',
+          titel: titlar[r.ansokan_id]?.titel ?? 'Tidrapport',
+          undertext: 'Bekräfta arbetstid',
+          ansokanId: r.ansokan_id,
+          jobbId: null,
+          schemaId: titlar[r.ansokan_id]?.schemaId ?? null,
+          annonsAnsokanId: titlar[r.ansokan_id]?.annonsAnsokanId ?? null,
+          skapad_at: r.created_at ?? null,
+        }));
+      })(),
 
-  // 2: obetygsatta pass – återanvänder betygspopupens underlag (grupperat per schema).
-  const obetygsatta = await hämtaObetygsatta(användareId, false);
-  const betygsPoster = obetygsatta.map(g => ({
-    typ: 'betyg',
-    titel: g.motpartNamn ?? g.jobbTitel ?? 'Betygsätt',
-    undertext: 'Betygsätt',
-    ansokanId: g.ansokanId,
-    jobbId: null,
-    schemaId: null,
-    skapad_at: g.datum ?? null,
-  }));
+      // 2: obetygsatta pass – återanvänder betygspopupens underlag (grupperat per schema).
+      (async () => {
+        const obetygsatta = await hämtaObetygsatta(användareId, false);
+        return obetygsatta.map(g => ({
+          typ: 'betyg',
+          titel: g.motpartNamn ?? g.jobbTitel ?? 'Betygsätt',
+          undertext: 'Betygsätt',
+          ansokanId: g.ansokanId,
+          jobbId: null,
+          schemaId: null,
+          skapad_at: g.datum ?? null,
+        }));
+      })(),
 
-  // 3: godkända ansökningar för pass/scheman som ännu inte passerat.
-  const godkändaPoster = await godkändaAnsökningsPoster(användareId);
+      // 3: godkända ansökningar för pass/scheman som ännu inte passerat.
+      godkändaAnsökningsPoster(användareId),
 
-  // 4: inkomna inbjudningar (schema + enstaka pass) som ännu inte accepterats.
-  const inbjudningsPoster = await inbjudanPoster(användareId);
+      // 4: inkomna inbjudningar (schema + enstaka pass) som ännu inte accepterats.
+      inbjudanPoster(användareId),
 
-  // 4b: väntande jobbförfrågningar som företag skickat via chatten. Inget jobb finns ännu
-  // (skapas först vid accept), så posten länkar till chatten med företaget.
-  const förfråganPoster = await jobbforfraganPoster(användareId);
+      // 4b: väntande jobbförfrågningar som företag skickat via chatten. Inget jobb finns ännu
+      // (skapas först vid accept), så posten länkar till chatten med företaget.
+      jobbforfraganPoster(användareId),
 
-  // 5: avtal ej godkänt (avtal_godkant finns inte i JWT – hämta separat).
-  let avtalPoster = [];
-  const avtalGodkant = await hämtaAvtalGodkant(användareId);
-  if (!avtalGodkant) {
-    avtalPoster = [{
-      typ: 'avtal',
-      titel: 'Avtal saknas',
-      undertext: 'Ditt avtal är inte godkänt ännu',
-      ansokanId: null,
-      jobbId: null,
-      schemaId: null,
-      skapad_at: null,
-    }];
-  }
+      // 5: avtal ej godkänt (avtal_godkant finns inte i JWT – hämta separat).
+      (async () => {
+        const avtalGodkant = await hämtaAvtalGodkant(användareId);
+        if (avtalGodkant) return [];
+        return [{
+          typ: 'avtal',
+          titel: 'Avtal saknas',
+          undertext: 'Ditt avtal är inte godkänt ännu',
+          ansokanId: null,
+          jobbId: null,
+          schemaId: null,
+          skapad_at: null,
+        }];
+      })(),
+    ]);
 
   return [...tidrapportPoster, ...betygsPoster, ...godkändaPoster, ...inbjudningsPoster, ...förfråganPoster, ...avtalPoster];
 }
