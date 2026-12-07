@@ -152,9 +152,11 @@ UTANFÖR `(app)` (som gatear till företag) och har egen auth-gate:
   registrering → verifiering → `/schema/<id>`.
 - **`/kalender`** – schemaöversikt (bemanningskalender). `GET /scheman/kalender?from=&till=`
   (schemapass + godkända enstaka pass, inkl. obemannade). `MånadsKalender` har ett LÄSLÄGE
-  med rollprickar (tre tillstånd via `rollerFörDag`: ring = saknar person, nedtonad =
-  genomfört, fylld = bemannad) vid sidan av flervalsläget. Förklaringsrad + månadssummering
-  + dagslista (`grupperaPerKategori`). Hämtar tre månader kring vald månad; refetchar på ping.
+  med rollprickar (fyra tillstånd via `rollerFörDag`: fylld amber = frånvaro, ring = saknar
+  person, nedtonad = genomfört, fylld = bemannad) vid sidan av flervalsläget. Förklaringsrad
+  + månadssummering + dagslista (`grupperaPerKategori`); frånvaropass visar "Frånvaro"-bricka
+  + orsak + "Hitta ersättare" (`HittaErsättareModal`), paritet med appens `SchemaKalenderScreen`.
+  Hämtar tre månader kring vald månad; refetchar på ping.
 - **`/profil`** – skapa/redigera företagsprofil (beskrivning, bransch, stad, hemsida –
   speglar appens `RedigeraProfilScreen`; `PUT /users/profil` accepterar INTE telefonnummer).
   Profilbild via `<input type=file>` → base64 → `POST /users/profil-bild` (backend-proxy till

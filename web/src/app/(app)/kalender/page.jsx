@@ -9,12 +9,13 @@ import Link from 'next/link';
 import Besked from '@/components/ui/Besked';
 import MånadsKalender from '@/components/app/MånadsKalender';
 import VeckoRutnät, { måndagIVeckan } from '@/components/app/VeckoRutnät';
+import HittaErsättareModal from '@/components/app/HittaErsättareModal';
 import { useRealtidsPing } from '@/context/RealtidsContext';
 import { useFördröjdCallback } from '@/lib/useFordrojdCallback';
 import { api } from '@/lib/api';
 import { datumTillIso, veckodagsNamn, formatDagDatum } from '@/utils/datumHelper';
 import { grupperaPerKategori } from '@/utils/schemaPass';
-import { rollFärg } from '@/utils/konstanter';
+import { rollFärg, FRÅNVARO_FÄRG, frånvaroOrsakEtikett } from '@/utils/konstanter';
 
 // Rollerna i den visade månaden, vanligast först – matar förklaringsraden.
 function rollerIMånaden(pass, år, månad) {
@@ -51,6 +52,26 @@ export default function Kalender() {
   const [pass, setPass] = useState([]);
   const [fel, setFel] = useState('');
   const [laddar, setLaddar] = useState(true);
+  // Frånvaropasset företaget söker ersättare till (öppnar HittaErsättareModal).
+  const [ersättarePass, setErsättarePass] = useState(null);
+
+  // Förifyll ersättarannonsen ur frånvaropassets data (speglar SchemaKalenderScreen.öppnaErsättare).
+  // adress/plats följer med i kalenderpayloaden just för detta; OB tas inte med från kalendern.
+  function öppnaErsättare(p) {
+    setErsättarePass({
+      schemaId: p.schemaId,
+      passId: p.passId,
+      titel: p.titel,
+      kategori: p.kategori,
+      timlon: p.timlon,
+      datum: p.datum,
+      starttid: p.starttid,
+      sluttid: p.sluttid,
+      adress: p.adress,
+      plats: p.plats,
+      obTillagg: [],
+    });
+  }
 
   // Byt vecka i veckovyn. Synka även månadsvyn (vy) till den nya måndagens månad så det
   // befintliga 3-månadersfönstret i hämta() alltid täcker veckan – datan låses aldrig till
@@ -194,6 +215,7 @@ export default function Kalender() {
                 </div>
                 <ul className="space-y-1.5">
                   {grupp.pass.map((p, i) => {
+                    const ärFrånvaro = p.status === 'frånvaro';
                     const rad = (
                       <div className="flex items-center justify-between rounded-sm border border-kant bg-yta px-4 py-2.5">
                         <div className="min-w-0">
@@ -202,17 +224,50 @@ export default function Kalender() {
                             {p.starttid && p.sluttid ? `${p.starttid}–${p.sluttid}` : 'Tid ej satt'}
                           </p>
                         </div>
-                        <span
-                          className={`ml-3 shrink-0 rounded-pill px-2.5 py-0.5 text-[12px] font-bold ${
-                            p.personId
-                              ? 'bg-framgång-mjuk text-framgång'
-                              : 'bg-varning-mjuk text-varning-text'
-                          }`}
-                        >
-                          {p.personId ? p.personNamn || 'Bemannat' : 'Söker person'}
-                        </span>
+                        {ärFrånvaro ? (
+                          <span
+                            className="ml-3 shrink-0 rounded-pill px-2.5 py-0.5 text-[12px] font-bold"
+                            style={{ backgroundColor: FRÅNVARO_FÄRG.bg, color: FRÅNVARO_FÄRG.text }}
+                          >
+                            Frånvaro
+                          </span>
+                        ) : (
+                          <span
+                            className={`ml-3 shrink-0 rounded-pill px-2.5 py-0.5 text-[12px] font-bold ${
+                              p.personId
+                                ? 'bg-framgång-mjuk text-framgång'
+                                : 'bg-varning-mjuk text-varning-text'
+                            }`}
+                          >
+                            {p.personId ? p.personNamn || 'Bemannat' : 'Söker person'}
+                          </span>
+                        )}
                       </div>
                     );
+                    // Frånvaropass bär en åtgärdsknapp ("Hitta ersättare") och kan därför inte
+                    // ligga i en <Link> (<button> i <a> är ogiltig HTML). De renderas som ett
+                    // eget kort med orsak + knapp. Godkänn/neka-återställning hör till
+                    // schemadetaljen, precis som i appens kalender.
+                    if (ärFrånvaro) {
+                      return (
+                        <li key={`${p.titel}-${p.starttid}-${i}`}>
+                          {rad}
+                          <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-sm border border-kant bg-yta px-4 py-2.5">
+                            <p className="text-[13px] text-text-dämpad">
+                              {frånvaroOrsakEtikett(p.franvaroOrsak)}
+                              {p.aterstallningBegärd ? ' · vill ångra' : ''}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => öppnaErsättare(p)}
+                              className="rounded-sm bg-gradient-primär px-3.5 py-1.5 text-[13px] font-bold text-white shadow-mjuk transition-shadow hover:shadow-lyft"
+                            >
+                              Hitta ersättare
+                            </button>
+                          </div>
+                        </li>
+                      );
+                    }
                     // Schemapass länkar till schemadetaljen; enstaka pass saknar id att öppna.
                     return (
                       <li key={`${p.titel}-${p.starttid}-${i}`}>
@@ -234,6 +289,13 @@ export default function Kalender() {
       </div>
         </>
       )}
+
+      <HittaErsättareModal
+        öppen={!!ersättarePass}
+        onStäng={() => setErsättarePass(null)}
+        onKlar={() => { setErsättarePass(null); hämta(); }}
+        data={ersättarePass}
+      />
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { datumTillIso } from '../utils/datumHelper';
-import { rollFärg } from '../utils/konstanter';
+import { rollFärg, FRÅNVARO_FÄRG } from '../utils/konstanter';
 
 // Cellen är 38×38 px. Tre 5px-prickar med 3px mellanrum är ~21px och får plats under
 // dagsiffran; fler än så blir en "+N".
@@ -30,6 +30,7 @@ function rollerFörDag(pass) {
       ...g,
       alltGenomfört: g.pass.every(p => p.status === 'rapporterad'),
       saknarPerson: g.pass.some(p => p.personId == null),
+      harFrånvaro: g.pass.some(p => p.status === 'frånvaro'),
     }));
 }
 
@@ -178,12 +179,16 @@ export default function MånadsKalender({
                         key={roll.namn ?? 'utan'}
                         style={[
                           styles.prick,
-                          // Tre tillstånd, i prioritetsordning: ring = rollen saknar person
-                          // (hålet som ska fyllas), nedtonad fylld = allt genomfört, fylld =
-                          // bemannad och planerad. Ett genomfört pass är alltid bemannat, så
-                          // de två första kan aldrig krocka. Statusen får inte konkurrera med
-                          // rollfärgen, därför form och opacitet i stället för egen färg.
-                          roll.saknarPerson
+                          // Fyra tillstånd, i prioritetsordning: frånvaro = fylld amber
+                          // (bemannat pass där personen uteblir – det företaget ska agera på),
+                          // ring = rollen saknar person (hålet som ska fyllas), nedtonad fylld
+                          // = allt genomfört, fylld = bemannad och planerad. Ett genomfört pass
+                          // är alltid bemannat, så tillstånden kan aldrig krocka. Statusen får
+                          // annars inte konkurrera med rollfärgen, därför form och opacitet i
+                          // stället för egen färg – frånvaro är undantaget som bär egen färg.
+                          roll.harFrånvaro
+                            ? { backgroundColor: ärVald ? '#fff' : FRÅNVARO_FÄRG.text }
+                            : roll.saknarPerson
                             ? { borderColor: ärVald ? '#fff' : roll.färg, borderWidth: 1.5, backgroundColor: 'transparent' }
                             : { backgroundColor: ärVald ? '#fff' : roll.färg, opacity: roll.alltGenomfört ? 0.4 : 1 },
                         ]}

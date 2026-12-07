@@ -163,7 +163,8 @@ export function tillPayload(pass) {
 import { rollFärg } from '@/utils/konstanter';
 
 // Distinkta roller en given dag, med färg, om alla pass i rollen är genomförda (status
-// 'rapporterad') och om någon av dem saknar person. Styr kalenderns tre prick-tillstånd.
+// 'rapporterad'), om någon av dem saknar person och om någon är frånvaroanmäld. Styr
+// kalenderns fyra prick-tillstånd (frånvaro > saknar person > genomfört > bemannad).
 export function rollerFörDag(pass) {
   const grupper = {};
   for (const p of pass) {
@@ -180,6 +181,7 @@ export function rollerFörDag(pass) {
       ...g,
       alltGenomfört: g.pass.every((p) => p.status === 'rapporterad'),
       saknarPerson: g.pass.some((p) => p.personId == null),
+      harFrånvaro: g.pass.some((p) => p.status === 'frånvaro'),
     }));
 }
 

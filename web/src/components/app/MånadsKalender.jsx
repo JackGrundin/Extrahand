@@ -4,13 +4,15 @@
 //   Flerval (schemaflödets steg 2): valdaDatum = Set, onToggle togglar, minDatum/maxDatum
 //     släcker dagar utanför perioden. Kalendern äger aldrig datumlistan.
 //   Läsvy (schemaöversikt): passPerDatum + valtDatum + onVäljDag. Varje dag visar
-//     rollprickar (max 3 + "+N") med tre tillstånd: ring = någon saknar person, nedtonad
-//     fylld = allt genomfört, fylld = bemannad & planerad.
+//     rollprickar (max 3 + "+N") med fyra tillstånd (prioritetsordning): fylld amber =
+//     frånvaro, ring = någon saknar person, nedtonad fylld = allt genomfört, fylld =
+//     bemannad & planerad.
 // Datumsträngar byggs lokalt (ingen Date→ISO) så en tidszon inte skjuter datumet en dag.
 // Månaden kan styras utifrån (år/månad + onBytMånad) för att t.ex. hämta data per månad;
 // annars hålls den internt.
 import { useState } from 'react';
 import { rollerFörDag } from '@/utils/schemaPass';
+import { FRÅNVARO_FÄRG } from '@/utils/konstanter';
 
 const VECKODAGAR = ['Mån', 'Tis', 'Ons', 'Tor', 'Fre', 'Lör', 'Sön'];
 const MÅNADER = [
@@ -32,8 +34,13 @@ function veckodagMåndag(år, månad, dag) {
   return (new Date(år, månad, dag).getDay() + 6) % 7;
 }
 
-// En rollprick: ring (saknar person), nedtonad fylld (allt genomfört) eller fylld.
+// En rollprick: frånvaro (fylld amber – kräver åtgärd), ring (saknar person), nedtonad fylld
+// (allt genomfört) eller fylld. Frånvaro vinner: ett bemannat pass där personen uteblir är
+// det företaget behöver agera på.
 function Prick({ roll }) {
+  if (roll.harFrånvaro) {
+    return <span className="h-[6px] w-[6px] rounded-full" style={{ backgroundColor: FRÅNVARO_FÄRG.text }} />;
+  }
   if (roll.saknarPerson) {
     return <span className="h-[6px] w-[6px] rounded-full border-[1.5px]" style={{ borderColor: roll.färg }} />;
   }
