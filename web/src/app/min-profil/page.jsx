@@ -72,7 +72,7 @@ export default function MinProfil() {
   }, [authLaddar, inloggad, användare, router]);
 
   // Profil via React Query (queryKey ['min-profil'], staleTime 10 min – ändras sällan).
-  const { data: profil, isLoading, error } = useQuery({
+  const { data: profil, isLoading, error, refetch } = useQuery({
     queryKey: ['min-profil'],
     queryFn: () => api.hämtaProfil(),
     enabled: !authLaddar && inloggad && användare?.typ !== 'företag',
@@ -113,6 +113,13 @@ export default function MinProfil() {
     setUtbetalning(profil.utbetalningInstallning ?? 'direkt');
     setHarSeedat(true);
   }, [profil, harSeedat]);
+
+  // Efter att ett dokument lagts till/tagits bort: hämta om profilen och uppdatera BARA
+  // dokumentlistan (seed-guarden hindrar omseedning, så ifyllda formulärfält rörs inte).
+  async function uppdateraDokument() {
+    const { data } = await refetch();
+    if (data) setDokument(data.dokument ?? []);
+  }
 
   function sätt(nyckel, värde) {
     setForm((f) => ({ ...f, [nyckel]: värde }));
@@ -326,7 +333,7 @@ export default function MinProfil() {
 
             {/* Dokument (DokumentLista renderar egen rubrik) */}
             <div className="rounded-lg border border-kant bg-yta p-6 shadow-mjuk">
-              <DokumentLista dokument={dokument} onÄndrad={hämta} />
+              <DokumentLista dokument={dokument} onÄndrad={uppdateraDokument} />
             </div>
 
             {/* Utbetalning */}
