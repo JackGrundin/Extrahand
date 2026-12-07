@@ -39,7 +39,7 @@ export default function JobbDetalj() {
   const [ansökFel, setAnsökFel] = useState('');
 
   const { data: jobb, isLoading: laddar, error } = useQuery({
-    queryKey: ['jobb', id],
+    queryKey: ['jobb', String(id)],
     queryFn: () => api.hämtaJobb(id),
     enabled: !!id,
     staleTime: 2 * 60 * 1000,

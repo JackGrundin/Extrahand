@@ -45,9 +45,9 @@ export default function Profil() {
   const [harSeedat, setHarSeedat] = useState(false);
   const rörd = useRef(false); // true så fort användaren redigerat ett formulärfält
 
-  // Profil via React Query (queryKey ['foretag-profil'], staleTime 10 min – ändras sällan).
+  // Profil via React Query (queryKey ['min-profil'], staleTime 10 min – ändras sällan).
   const { data: profil, isLoading, error } = useQuery({
-    queryKey: ['foretag-profil'],
+    queryKey: ['min-profil'],
     queryFn: () => api.hämtaProfil(),
     staleTime: 10 * 60 * 1000,
   });
@@ -97,7 +97,7 @@ export default function Profil() {
         stad: form.stad,
         hemsida: form.hemsida,
       });
-      queryClient.invalidateQueries({ queryKey: ['foretag-profil'] });
+      queryClient.invalidateQueries({ queryKey: ['min-profil'] });
       setSparat(true);
     } catch (f) {
       setFel(felText(f));
@@ -128,7 +128,7 @@ export default function Profil() {
       const visningsUrl = url ? `${url}?t=${Date.now()}` : url;
       setProfilBild(visningsUrl);
       uppdateraAnvändare({ profilBild: visningsUrl });
-      queryClient.invalidateQueries({ queryKey: ['foretag-profil'] });
+      queryClient.invalidateQueries({ queryKey: ['min-profil'] });
     } catch (f) {
       setFel(felText(f));
     } finally {

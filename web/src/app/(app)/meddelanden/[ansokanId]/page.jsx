@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Besked from '@/components/ui/Besked';
 import JobbförfråganKort from '@/components/chatt/JobbförfråganKort';
 import TidrapportSektionFöretag from '@/components/app/TidrapportSektionFöretag';
@@ -20,9 +21,9 @@ import { api, felText } from '@/lib/api';
 export default function ChattTråd() {
   const { ansokanId } = useParams();
   const { användare } = useAuth();
+  const queryClient = useQueryClient();
 
   const [meddelanden, setMeddelanden] = useState([]);
-  const [förfrågningar, setFörfrågningar] = useState([]);
   const [pass, setPass] = useState([]);
   const [motpartId, setMotpartId] = useState(null); // sökandens user-id
   const [motpartNamn, setMotpartNamn] = useState('');
@@ -35,16 +36,15 @@ export default function ChattTråd() {
 
   const bottenRef = useRef(null);
 
-  // Jobbförfrågningar hämtas separat, nycklat på motpartens user-id. Fel är sekundärt.
-  const hämtaFörfrågningar = useCallback(async (medAnvandareId) => {
-    if (medAnvandareId == null) return;
-    try {
-      const lista = await api.hämtaJobbförfrågningar(medAnvandareId);
-      setFörfrågningar(Array.isArray(lista) ? lista : []);
-    } catch {
-      /* ignorera */
-    }
-  }, []);
+  // Jobbförfrågningar via React Query, nycklat på motpartens user-id (per konversation) så de
+  // delar cache och inte rå-hämtas per rendering. Fyrar när motpartId satts i hämta() nedan.
+  const { data: förfråganData } = useQuery({
+    queryKey: ['jobbforfragan-konversation', String(motpartId)],
+    queryFn: () => api.hämtaJobbförfrågningar(motpartId),
+    enabled: motpartId != null,
+    staleTime: 60 * 1000,
+  });
+  const förfrågningar = Array.isArray(förfråganData) ? förfråganData : [];
 
   // Slår upp motparten ur ansökan och hämtar sedan den sammanslagna konversationen.
   const hämta = useCallback(async () => {
@@ -62,13 +62,12 @@ export default function ChattTråd() {
       setMotpartNamn(k?.motpartNamn ?? '');
       setAktivAnsokanId(k?.aktivAnsokanId ?? null);
       setFel('');
-      hämtaFörfrågningar(mp);
     } catch (f) {
       setFel(felText(f));
     } finally {
       setLaddar(false);
     }
-  }, [ansokanId, motpartId, hämtaFörfrågningar]);
+  }, [ansokanId, motpartId]);
 
   useEffect(() => {
     hämta();
@@ -78,6 +77,9 @@ export default function ChattTråd() {
 
   useRealtidsPing(() => {
     hämta();
+    if (motpartId != null) {
+      queryClient.invalidateQueries({ queryKey: ['jobbforfragan-konversation', String(motpartId)] });
+    }
   });
 
   // Autoskroll till botten när innehållet ändras.
@@ -110,7 +112,7 @@ export default function ChattTråd() {
     if (motpartId == null) return;
     await api.skapaJobbförfrågan({ till_anvandare_id: motpartId, ...data });
     setErbjudVisas(false);
-    hämtaFörfrågningar(motpartId);
+    queryClient.invalidateQueries({ queryKey: ['jobbforfragan-konversation', String(motpartId)] });
   }
 
   const minId = String(användare?.id);
@@ -190,7 +192,7 @@ export default function ChattTråd() {
                   key={post.key}
                   förfrågan={post.data}
                   ärPrivatperson={false}
-                  onHanterad={() => hämtaFörfrågningar(motpartId)}
+                  onHanterad={() => queryClient.invalidateQueries({ queryKey: ['jobbforfragan-konversation', String(motpartId)] })}
                 />
               );
             }

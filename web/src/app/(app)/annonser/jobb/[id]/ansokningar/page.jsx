@@ -22,7 +22,7 @@ export default function JobbAnsökningar() {
 
   // Jobbet delar nyckel med /jobb/[id]; ansökningarna har egen nyckel per jobb.
   const jobbQ = useQuery({
-    queryKey: ['jobb', id],
+    queryKey: ['jobb', String(id)],
     queryFn: () => api.hämtaJobb(id),
     enabled: !!id,
     staleTime: 2 * 60 * 1000,
@@ -56,7 +56,7 @@ export default function JobbAnsökningar() {
   async function sättStatus(ansökningId, status) {
     // Optimistisk flip så godkännandet/återtaget syns direkt i kortet; invalideringen
     // reconcilierar efteråt (backend auto-avvisar t.ex. övriga sökande vid godkännande) och
-    // ['jobb', id] eftersom tillsatt-status kan ändras.
+    // ['jobb', String(id)] eftersom tillsatt-status kan ändras.
     queryClient.setQueryData(['foretag-ansokningar', id], (gammal) =>
       (Array.isArray(gammal) ? gammal : []).map((a) => (a.id === ansökningId ? { ...a, status } : a)),
     );
@@ -66,7 +66,7 @@ export default function JobbAnsökningar() {
       setFel(felText(f));
     } finally {
       queryClient.invalidateQueries({ queryKey: ['foretag-ansokningar', id] });
-      queryClient.invalidateQueries({ queryKey: ['jobb', id] });
+      queryClient.invalidateQueries({ queryKey: ['jobb', String(id)] });
     }
   }
 
