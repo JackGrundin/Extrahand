@@ -30,14 +30,14 @@ export default function SökandeProfil() {
   const router = useRouter();
 
   const { data: profil, isLoading: laddar, error } = useQuery({
-    queryKey: ['sokande', id],
+    queryKey: ['sokande', String(id)],
     queryFn: () => api.hämtaAnvändareProfil(id),
     enabled: !!id,
     staleTime: 2 * 60 * 1000,
   });
   // Betyg som egen fråga – fail-silent (ett betygsfel får inte sänka hela profilen).
   const { data: betyg = null } = useQuery({
-    queryKey: ['sokande-betyg', id],
+    queryKey: ['sokande-betyg', String(id)],
     queryFn: () => api.hämtaBetyg(id),
     enabled: !!id,
     staleTime: 2 * 60 * 1000,

@@ -32,14 +32,14 @@ export default function FöretagsProfil() {
 
   const aktiverad = !authLaddar && inloggad && !!id;
   const { data: profil, isLoading, error } = useQuery({
-    queryKey: ['foretag', id],
+    queryKey: ['foretag', String(id)],
     queryFn: () => api.hämtaAnvändareProfil(id),
     enabled: aktiverad,
     staleTime: 2 * 60 * 1000,
   });
   // Betyg som egen fråga – fail-silent (ett betygsfel får inte sänka hela sidan).
   const { data: betyg = null } = useQuery({
-    queryKey: ['foretag-betyg', id],
+    queryKey: ['foretag-betyg', String(id)],
     queryFn: () => api.hämtaBetyg(id),
     enabled: aktiverad,
     staleTime: 2 * 60 * 1000,

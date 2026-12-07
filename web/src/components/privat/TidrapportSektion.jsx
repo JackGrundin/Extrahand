@@ -5,7 +5,8 @@
 // ALLA passens tidrapporter samlat, eftersom de hänger på pass-jobbens ansökningar och inte
 // på annons-ansökan som chatten öppnas mot. Varje rapport visas som ett eget kort med
 // godkänn/bestrid. Speglar ChattScreens tidrapportskort i appen.
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import Knapp from '@/components/ui/Knapp';
 import Besked from '@/components/ui/Besked';
 import { useAuth } from '@/context/AuthContext';
@@ -207,37 +208,33 @@ function TidrapportKort({ rapport: initial, visaDatum }) {
 // utan den self-fetchar komponenten via ansökanId/schemaId (t.ex. /mina-pass).
 export default function TidrapportSektion({ ansökanId, schemaId, rapporter: rapporterProp }) {
   const egenHämtning = rapporterProp === undefined;
-  const [hämtade, setHämtade] = useState([]);
-  const [laddar, setLaddar] = useState(egenHämtning);
-  const [fel, setFel] = useState('');
 
-  const hämta = useCallback(async () => {
-    if (!egenHämtning) return;
-    setLaddar(true);
-    setFel('');
-    try {
-      if (schemaId) {
-        // Schemachatten: alla passens tidrapporter samlat.
-        const lista = await api.hämtaSchemaTidrapporter(schemaId);
-        setHämtade(Array.isArray(lista) ? lista : []);
-      } else {
+  // Self-fetch via React Query (delade nycklar per pass/schema). Prop-vägen (chatt-trådar
+  // som redan hämtat konversationen) fetchar inte – då är enabled false.
+  const { data, isLoading, error } = useQuery({
+    queryKey: schemaId ? ['schema-tidrapporter', schemaId] : ['pass-tidrapport', ansökanId],
+    queryFn: async () => {
+      try {
+        if (schemaId) {
+          // Schemachatten: alla passens tidrapporter samlat.
+          const lista = await api.hämtaSchemaTidrapporter(schemaId);
+          return Array.isArray(lista) ? lista : [];
+        }
         const r = await api.hämtaTidrapport(ansökanId);
-        setHämtade(r ? [r] : []);
+        return r ? [r] : [];
+      } catch (f) {
+        // 404 = ingen rapport ännu, det är OK → tom lista (inte fel).
+        if (f?.message?.includes('404')) return [];
+        throw f;
       }
-    } catch (f) {
-      // 404 = ingen rapport ännu, det är OK
-      if (!f?.message?.includes('404')) setFel(felText(f));
-      setHämtade([]);
-    } finally {
-      setLaddar(false);
-    }
-  }, [ansökanId, schemaId, egenHämtning]);
+    },
+    enabled: egenHämtning && (!!schemaId || !!ansökanId),
+    staleTime: 60 * 1000,
+  });
 
-  useEffect(() => {
-    if (egenHämtning) hämta();
-  }, [hämta, egenHämtning]);
-
-  const rapporter = egenHämtning ? hämtade : rapporterProp;
+  const rapporter = egenHämtning ? data ?? [] : rapporterProp;
+  const laddar = egenHämtning && isLoading;
+  const fel = error ? felText(error) : '';
 
   if (egenHämtning && laddar) {
     return (

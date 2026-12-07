@@ -10,6 +10,7 @@
 // Token sparas i sessionStorage så att den överlever registrerings-/verifieringsstegen.
 import { Fragment, useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
+import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '@/context/AuthContext';
 import Knapp from '@/components/ui/Knapp';
 import Besked from '@/components/ui/Besked';
@@ -34,33 +35,29 @@ export default function Inbjudan() {
   const router = useRouter();
   const { laddar, inloggad } = useAuth();
 
-  const [inbjudan, setInbjudan] = useState(null);
-  const [fel, setFel] = useState('');
   const [accepterar, setAccepterar] = useState(false);
   const [accFel, setAccFel] = useState('');
   const [klar, setKlar] = useState(false); // accepterad men avtal saknas → visa väntmeddelande
   const [avböjd, setAvböjd] = useState(false); // tackat nej → visa bekräftelse
 
+  // Spara token så att registrerings-/verifieringsflödet kan läsa den efteråt (sidoeffekt).
   useEffect(() => {
-    let avbruten = false;
-    // Spara token så att registrerings-/verifieringsflödet kan läsa den efteråt.
     try {
       window.sessionStorage.setItem(TOKEN_NYCKEL, token);
     } catch {
       /* sessionStorage kan vara otillgängligt – länken fungerar ändå via ?next=. */
     }
-    (async () => {
-      try {
-        const data = await api.hämtaInbjudan(token);
-        if (!avbruten) setInbjudan(data);
-      } catch (f) {
-        if (!avbruten) setFel(felText(f));
-      }
-    })();
-    return () => {
-      avbruten = true;
-    };
   }, [token]);
+
+  const { data, error } = useQuery({
+    queryKey: ['inbjudan', token],
+    queryFn: () => api.hämtaInbjudan(token),
+    enabled: !!token,
+    staleTime: 60 * 1000,
+    retry: false,
+  });
+  const inbjudan = data ?? null;
+  const fel = error ? felText(error) : '';
 
   async function acceptera() {
     setAccFel('');
