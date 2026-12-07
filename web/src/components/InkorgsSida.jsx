@@ -4,8 +4,8 @@
 // är en HÄRLEDD lista från GET /api/inkorg; poster försvinner automatiskt när åtgärden är
 // utförd. Rutten (/inkorg) väljer skal efter användartyp och renderar denna komponent.
 // Varje rad länkar till rätt vy; målrutten skiljer sig per användartyp (se länkFör).
-import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Besked from '@/components/ui/Besked';
 import { useAuth } from '@/context/AuthContext';
 import { useRealtidsPing } from '@/context/RealtidsContext';
@@ -157,31 +157,23 @@ function grupperaPoster(poster) {
 
 export default function InkorgsSida() {
   const { användare } = useAuth();
-  const [poster, setPoster] = useState([]);
-  const [laddar, setLaddar] = useState(true);
-  const [fel, setFel] = useState('');
+  const queryClient = useQueryClient();
   const router = useRouter();
   const ärFöretag = användare?.typ === 'företag';
 
-  const hämta = useCallback(async () => {
-    try {
-      const svar = await api.hämtaInkorg();
-      setPoster(Array.isArray(svar?.poster) ? svar.poster : []);
-      setFel('');
-    } catch (f) {
-      setFel(felText(f));
-    } finally {
-      setLaddar(false);
-    }
-  }, []);
+  // React Query cachar inkorgen (queryKey ['inkorg']); hämtaInkorg svarar { poster: [...] }.
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['inkorg'],
+    queryFn: () => api.hämtaInkorg(),
+    enabled: !!användare,
+    staleTime: 30 * 1000,
+  });
+  const poster = Array.isArray(data?.poster) ? data.poster : [];
+  const fel = error ? felText(error) : '';
 
-  useEffect(() => {
-    hämta();
-  }, [hämta]);
-
-  // Realtid: räkna om listan direkt när något skapats/lösts (ansökan, tidrapport, betyg, avtal).
+  // Realtid: invalidera listan direkt när något skapats/lösts (ansökan, tidrapport, betyg, avtal).
   useRealtidsPing(() => {
-    hämta();
+    queryClient.invalidateQueries({ queryKey: ['inkorg'] });
   });
 
   function öppna(post) {
@@ -194,7 +186,17 @@ export default function InkorgsSida() {
     // "Du är godkänd" är rent informativt och försvinner inte av en åtgärd – markera det läst
     // vid klick (optimistiskt ur listan + backend-stämpel) så det inte dyker upp igen.
     if (post.typ === 'godkänd_ansökan' && post.ansokanId != null) {
-      setPoster((prev) => prev.filter((p) => !(p.typ === 'godkänd_ansökan' && p.ansokanId === post.ansokanId)));
+      // Optimistiskt ur cachen – bevara objektformen { poster }.
+      queryClient.setQueryData(['inkorg'], (gammal) =>
+        gammal
+          ? {
+              ...gammal,
+              poster: (gammal.poster ?? []).filter(
+                (p) => !(p.typ === 'godkänd_ansökan' && p.ansokanId === post.ansokanId),
+              ),
+            }
+          : gammal,
+      );
       api.markeraGodkändSedd(post.ansokanId).catch(() => {});
     }
     const väg = länkFör(post, ärFöretag);
@@ -207,7 +209,7 @@ export default function InkorgsSida() {
 
       {fel && <div className="mt-4"><Besked typ="fel">{fel}</Besked></div>}
 
-      {laddar ? (
+      {isLoading ? (
         <div className="mt-10 flex justify-center">
           <div className="h-8 w-8 animate-spin rounded-full border-2 border-kant border-t-primär" />
         </div>

@@ -5,9 +5,10 @@
 // betyg. Ligger UTANFÖR (app)-gruppen (som gatear till företag) och har en egen auth-gate –
 // samma mönster som app/schema/[id]. Fälten och endpoints speglar appens RedigeraProfilScreen
 // och ProfilScreen; backend är sista försvaret.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import PrivatSkal from '@/components/privat/PrivatSkal';
 import Input from '@/components/ui/Input';
 import Textfält from '@/components/ui/Textfält';
@@ -25,6 +26,7 @@ const MAX_BILD_BYTES = 3 * 1024 * 1024;
 export default function MinProfil() {
   const router = useRouter();
   const { laddar: authLaddar, inloggad, användare, uppdateraAnvändare } = useAuth();
+  const queryClient = useQueryClient();
   const filInput = useRef(null);
 
   const [form, setForm] = useState({
@@ -43,12 +45,13 @@ export default function MinProfil() {
   const [profilBild, setProfilBild] = useState(null);
   const [totalTimmar, setTotalTimmar] = useState(0);
   const [dokument, setDokument] = useState([]);
-  const [betyg, setBetyg] = useState(null);
   // Utbetalningsinställning ('direkt'/'25'): sparas direkt vid val, utanför "Spara profil".
   const [utbetalning, setUtbetalning] = useState('direkt');
   const [spararUtbetalning, setSpararUtbetalning] = useState(false);
+  // Formuläret seedas EN gång från query-datan och får aldrig skrivas över medan användaren
+  // redigerar (eller efter lokala mutationer som bild/dokument/utbetalning).
+  const [harSeedat, setHarSeedat] = useState(false);
 
-  const [laddar, setLaddar] = useState(true);
   const [sparar, setSparar] = useState(false);
   const [laddarBild, setLaddarBild] = useState(false);
   const [fel, setFel] = useState('');
@@ -68,44 +71,48 @@ export default function MinProfil() {
     }
   }, [authLaddar, inloggad, användare, router]);
 
-  const hämta = useCallback(async () => {
-    try {
-      const p = await api.hämtaProfil();
-      setForm({
-        cv: p.cv ?? '',
-        erfarenheter: p.erfarenheter ?? '',
-        kompetenser: p.kompetenser ?? '',
-        intressen: p.intressen ?? '',
-        stad: p.stad ?? '',
-      });
-      bevarade.current = {
-        beskrivning: p.beskrivning ?? null,
-        bransch: p.bransch ?? null,
-        hemsida: p.hemsida ?? null,
-      };
-      setNamn(p.namn ?? '');
-      setEmail(p.email ?? '');
-      setÅlder(p.alder ?? null);
-      setProfilBild(p.profilBild ?? null);
-      setTotalTimmar(p.totalTimmar ?? 0);
-      setDokument(p.dokument ?? []);
-      setUtbetalning(p.utbetalningInstallning ?? 'direkt');
-      // Betyg i egen try/catch – får inte sänka hela sidan.
-      try {
-        setBetyg(await api.hämtaBetyg(p.id));
-      } catch {
-        setBetyg(null);
-      }
-    } catch (f) {
-      setFel(felText(f));
-    } finally {
-      setLaddar(false);
-    }
-  }, []);
+  // Profil via React Query (queryKey ['min-profil'], staleTime 10 min – ändras sällan).
+  const { data: profil, isLoading, error } = useQuery({
+    queryKey: ['min-profil'],
+    queryFn: () => api.hämtaProfil(),
+    enabled: !authLaddar && inloggad && användare?.typ !== 'företag',
+    staleTime: 10 * 60 * 1000,
+  });
+  const hämtFel = error ? felText(error) : '';
 
+  // Betyg som egen fråga – fail-silent (retry: false, ignorera fel) så den aldrig sänker sidan.
+  const { data: betyg = null } = useQuery({
+    queryKey: ['min-profil-betyg', profil?.id],
+    queryFn: () => api.hämtaBetyg(profil.id),
+    enabled: !!profil?.id,
+    staleTime: 10 * 60 * 1000,
+    retry: false,
+  });
+
+  // Seeda formulär + bevarade företagsfält EN gång när profilen laddats.
   useEffect(() => {
-    if (!authLaddar && inloggad && användare?.typ !== 'företag') hämta();
-  }, [authLaddar, inloggad, användare, hämta]);
+    if (!profil || harSeedat) return;
+    setForm({
+      cv: profil.cv ?? '',
+      erfarenheter: profil.erfarenheter ?? '',
+      kompetenser: profil.kompetenser ?? '',
+      intressen: profil.intressen ?? '',
+      stad: profil.stad ?? '',
+    });
+    bevarade.current = {
+      beskrivning: profil.beskrivning ?? null,
+      bransch: profil.bransch ?? null,
+      hemsida: profil.hemsida ?? null,
+    };
+    setNamn(profil.namn ?? '');
+    setEmail(profil.email ?? '');
+    setÅlder(profil.alder ?? null);
+    setProfilBild(profil.profilBild ?? null);
+    setTotalTimmar(profil.totalTimmar ?? 0);
+    setDokument(profil.dokument ?? []);
+    setUtbetalning(profil.utbetalningInstallning ?? 'direkt');
+    setHarSeedat(true);
+  }, [profil, harSeedat]);
 
   function sätt(nyckel, värde) {
     setForm((f) => ({ ...f, [nyckel]: värde }));
@@ -136,6 +143,8 @@ export default function MinProfil() {
         bransch: bevarade.current.bransch,
         hemsida: bevarade.current.hemsida,
       });
+      // Invalidera cachen så att gammal profil inte ligger kvar i upp till 10 min.
+      queryClient.invalidateQueries({ queryKey: ['min-profil'] });
       setSparat(true);
     } catch (f) {
       setFel(felText(f));
@@ -165,6 +174,7 @@ export default function MinProfil() {
       const visningsUrl = url ? `${url}?t=${Date.now()}` : url;
       setProfilBild(visningsUrl);
       uppdateraAnvändare({ profilBild: visningsUrl });
+      queryClient.invalidateQueries({ queryKey: ['min-profil'] });
     } catch (f) {
       setFel(felText(f));
     } finally {
@@ -183,6 +193,7 @@ export default function MinProfil() {
     setFel('');
     try {
       await api.uppdateraProfil({ utbetalning_installning: val });
+      queryClient.invalidateQueries({ queryKey: ['min-profil'] });
     } catch (f) {
       setUtbetalning(föregående);
       setFel(felText(f));
@@ -207,8 +218,10 @@ export default function MinProfil() {
     }
   }
 
-  // Medan auth kontrolleras / vi omdirigerar bort ett företag: visa bara spinnern.
-  if (authLaddar || !inloggad || användare?.typ === 'företag' || laddar) {
+  // Medan auth kontrolleras / vi omdirigerar bort ett företag: visa bara spinnern. Vänta även
+  // in seed-effekten (!harSeedat) så formuläret aldrig blinkar till tomt – men släpp igenom
+  // vid fel, så felrutan hinner ritas.
+  if (authLaddar || !inloggad || användare?.typ === 'företag' || isLoading || (!harSeedat && !error)) {
     return (
       <PrivatSkal>
         <div className="flex min-h-[50vh] items-center justify-center">
@@ -227,7 +240,7 @@ export default function MinProfil() {
           Det här ser företag när de tittar på din ansökan.
         </p>
 
-        {fel && <Besked typ="fel">{fel}</Besked>}
+        {(fel || hämtFel) && <Besked typ="fel">{fel || hämtFel}</Besked>}
         {sparat && <Besked typ="framgång">Profilen är sparad.</Besked>}
 
         {/* Återkallat avtal: ge privatpersonen en väg tillbaka via en ny avtalsansökan. */}

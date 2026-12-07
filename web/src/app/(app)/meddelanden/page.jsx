@@ -7,10 +7,10 @@
 // Realtidsping hämtar om listan så nya meddelanden/ansökningar dyker upp utan omladdning.
 import { useMemo } from 'react';
 import Link from 'next/link';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Besked from '@/components/ui/Besked';
 import { useRealtidsPing } from '@/context/RealtidsContext';
-import { api } from '@/lib/api';
-import { useCachadData } from '@/lib/dataCache';
+import { api, felText } from '@/lib/api';
 import { useFördröjdCallback } from '@/lib/useFordrojdCallback';
 
 function tidKort(iso) {
@@ -34,18 +34,26 @@ function gruppStatus(k) {
 }
 
 export default function MeddelandeInkorg() {
-  // Cachad lista: back-navigering till inkorgen visar senaste konversationerna direkt.
-  // Realtids-ping tvingar en färsk omhämtning så nya meddelanden dyker upp utan omladdning.
-  const { data: konversationer, fel, laddar, uppdatera } = useCachadData('konversationer', () =>
-    api.konversationer().then((d) => (Array.isArray(d) ? d : []))
-  );
+  // Cachad lista (React Query, queryKey ['konversationer']): back-navigering till inkorgen
+  // visar senaste konversationerna direkt. Ingen enabled-gate – (app)-layouten garanterar
+  // inloggat företag innan sidan ritas.
+  const queryClient = useQueryClient();
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['konversationer'],
+    queryFn: () => api.konversationer().then((d) => (Array.isArray(d) ? d : [])),
+    staleTime: 30 * 1000,
+  });
+  const konversationer = data ?? [];
+  const fel = error ? felText(error) : '';
 
   // Bara inkorgs-relevanta signaler: ett nytt/ändrat meddelande (ordning + oläst) eller en ny
   // ansökan (skapar en ny konversation per motpart). Tidrapporter/betyg m.m. rör inte inkorgen.
-  // Coalesca skurar till en omhämtning.
-  const uppdateraFördröjt = useFördröjdCallback(uppdatera);
+  // Coalesca skurar till en invalidering.
+  const invalideraFördröjt = useFördröjdCallback(() =>
+    queryClient.invalidateQueries({ queryKey: ['konversationer'] })
+  );
   useRealtidsPing((p) => {
-    if (p?.typ === 'meddelande' || p?.typ === 'ansokan') uppdateraFördröjt();
+    if (p?.typ === 'meddelande' || p?.typ === 'ansokan') invalideraFördröjt();
   });
 
   const lista = useMemo(() => {
@@ -65,7 +73,7 @@ export default function MeddelandeInkorg() {
 
       {fel && <Besked typ="fel">{fel}</Besked>}
 
-      {laddar ? (
+      {isLoading ? (
         <div className="flex justify-center py-20">
           <div className="h-7 w-7 animate-spin rounded-full border-2 border-kant border-t-primär" />
         </div>

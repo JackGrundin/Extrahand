@@ -3,9 +3,10 @@
 // Privatpersonens "Mina pass": de pass man blivit godkänd för, uppdelat i Kommande och
 // Genomförda – speglar appens MinaPassScreen. Samma endpoint som Mina ansökningar
 // (GET /ansokningar/mina), men filtrerat på status === 'godkänd'. Ligger UTANFÖR (app).
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useQuery } from '@tanstack/react-query';
 import PrivatSkal from '@/components/privat/PrivatSkal';
 import Besked from '@/components/ui/Besked';
 import RollBrickor from '@/components/app/RollBrickor';
@@ -140,9 +141,6 @@ export default function MinaPass() {
   const router = useRouter();
   const { laddar: authLaddar, inloggad, användare } = useAuth();
 
-  const [ansökningar, setAnsökningar] = useState([]);
-  const [laddar, setLaddar] = useState(true);
-  const [fel, setFel] = useState('');
   const [aktivFlik, setAktivFlik] = useState('kommande');
 
   useEffect(() => {
@@ -154,20 +152,16 @@ export default function MinaPass() {
     }
   }, [authLaddar, inloggad, användare, router]);
 
-  const hämta = useCallback(async () => {
-    try {
-      const data = await api.minaAnsökningar();
-      setAnsökningar(Array.isArray(data) ? data : []);
-    } catch (f) {
-      setFel(felText(f));
-    } finally {
-      setLaddar(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!authLaddar && inloggad && användare?.typ !== 'företag') hämta();
-  }, [authLaddar, inloggad, användare, hämta]);
+  // React Query cachar passlistan (queryKey ['mina-pass']). Samma endpoint som Mina
+  // ansökningar men egen nyckel/filtrering; ingen realtid här (staleTime 1 min räcker).
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['mina-pass'],
+    queryFn: () => api.minaAnsökningar(),
+    enabled: !authLaddar && inloggad && användare?.typ !== 'företag',
+    staleTime: 60 * 1000,
+  });
+  const ansökningar = Array.isArray(data) ? data : [];
+  const fel = error ? felText(error) : '';
 
   const { kommande, genomförda } = useMemo(() => {
     const godkända = ansökningar.filter((a) => a.status === 'godkänd');
@@ -193,7 +187,7 @@ export default function MinaPass() {
     [aktivFlik, kommande, genomförda]
   );
 
-  if (authLaddar || !inloggad || användare?.typ === 'företag' || laddar) {
+  if (authLaddar || !inloggad || användare?.typ === 'företag' || isLoading) {
     return (
       <PrivatSkal>
         <div className="flex min-h-[50vh] items-center justify-center">
