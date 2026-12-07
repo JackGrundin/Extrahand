@@ -88,10 +88,12 @@ export function AuthProvider({ children }) {
   }
 
   // Slår ihop fält i den inloggade användaren (t.ex. efter profiländring eller ny
-  // profilbild) så att sidomeny/profil visar det nya direkt utan omladdning.
+  // profilbild) så att sidomeny/profil visar det nya direkt utan omladdning. Synkar även
+  // ['min-profil']-cachen in-place så den inte blir inaktuell OCH inte triggar ett nätverksanrop.
   const uppdateraAnvändare = useCallback((delar) => {
     setAnvändare((nuvarande) => (nuvarande ? { ...nuvarande, ...delar } : nuvarande));
-  }, []);
+    queryClient.setQueryData(['min-profil'], (gammal) => (gammal ? { ...gammal, ...delar } : gammal));
+  }, [queryClient]);
 
   const värde = useMemo(
     () => ({

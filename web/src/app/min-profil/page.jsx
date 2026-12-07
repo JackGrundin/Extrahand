@@ -150,8 +150,20 @@ export default function MinProfil() {
         bransch: bevarade.current.bransch,
         hemsida: bevarade.current.hemsida,
       });
-      // Invalidera cachen så att gammal profil inte ligger kvar i upp till 10 min.
-      queryClient.invalidateQueries({ queryKey: ['min-profil'] });
+      // Uppdatera cachen in-place (servern lagrar fälten as-is) i stället för att invalidera
+      // och trigga en ny /users/profil-hämtning.
+      queryClient.setQueryData(['min-profil'], (gammal) =>
+        gammal
+          ? {
+              ...gammal,
+              cv: form.cv,
+              erfarenheter: form.erfarenheter,
+              kompetenser: form.kompetenser,
+              intressen: form.intressen,
+              stad: form.stad,
+            }
+          : gammal,
+      );
       setSparat(true);
     } catch (f) {
       setFel(felText(f));
@@ -180,8 +192,8 @@ export default function MinProfil() {
       // Cache-bust: filnamnet är <id>.jpg med upsert, så URL:en är oförändrad.
       const visningsUrl = url ? `${url}?t=${Date.now()}` : url;
       setProfilBild(visningsUrl);
+      // uppdateraAnvändare synkar ['min-profil']-cachen in-place (ingen refetch).
       uppdateraAnvändare({ profilBild: visningsUrl });
-      queryClient.invalidateQueries({ queryKey: ['min-profil'] });
     } catch (f) {
       setFel(felText(f));
     } finally {
@@ -200,7 +212,10 @@ export default function MinProfil() {
     setFel('');
     try {
       await api.uppdateraProfil({ utbetalning_installning: val });
-      queryClient.invalidateQueries({ queryKey: ['min-profil'] });
+      // Uppdatera cachen in-place i stället för att refetcha.
+      queryClient.setQueryData(['min-profil'], (gammal) =>
+        gammal ? { ...gammal, utbetalningInstallning: val } : gammal,
+      );
     } catch (f) {
       setUtbetalning(föregående);
       setFel(felText(f));
