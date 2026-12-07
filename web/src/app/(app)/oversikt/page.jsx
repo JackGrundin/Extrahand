@@ -78,8 +78,8 @@ function ÖversiktInnehåll() {
   // Delade React Query-hämtningar (per endpoint-nyckel → delas med annonser/avsluta, körs
   // inte om vid navigering). Rekonstruerar samma `data`-form som härledd-memon konsumerar.
   const gemensamt = { staleTime: 60 * 1000 };
-  const jobbQ = useQuery({ queryKey: ['foretag-jobb'], queryFn: () => api.minaJobb(), ...gemensamt });
-  const schemanQ = useQuery({ queryKey: ['foretag-scheman'], queryFn: () => api.minaScheman(), ...gemensamt });
+  const jobbQ = useQuery({ queryKey: ['foretag-jobb'], queryFn: () => api.minaJobb(), ...gemensamt, staleTime: 2 * 60 * 1000 });
+  const schemanQ = useQuery({ queryKey: ['foretag-scheman'], queryFn: () => api.minaScheman(), ...gemensamt, staleTime: 2 * 60 * 1000 });
   const tidigareQ = useQuery({ queryKey: ['foretag-tidigare-jobb'], queryFn: () => api.minaTidigareJobb(), ...gemensamt });
   const rapporterQ = useQuery({ queryKey: ['foretag-tidrapporter'], queryFn: () => api.tidrapporterFörFöretag(), ...gemensamt });
   const prenQ = useQuery({

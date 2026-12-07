@@ -41,9 +41,9 @@ export default function MinaAnnonser() {
   // inte om vid navigering). Rekonstruerar samma `data`-form som sidan konsumerar nedan.
   const queryClient = useQueryClient();
   const gemensamt = { staleTime: 60 * 1000 };
-  const jobbQ = useQuery({ queryKey: ['foretag-jobb'], queryFn: () => api.minaJobb(), ...gemensamt });
+  const jobbQ = useQuery({ queryKey: ['foretag-jobb'], queryFn: () => api.minaJobb(), ...gemensamt, staleTime: 2 * 60 * 1000 });
   const tidigareQ = useQuery({ queryKey: ['foretag-tidigare-jobb'], queryFn: () => api.minaTidigareJobb(), ...gemensamt });
-  const schemanQ = useQuery({ queryKey: ['foretag-scheman'], queryFn: () => api.minaScheman(), ...gemensamt });
+  const schemanQ = useQuery({ queryKey: ['foretag-scheman'], queryFn: () => api.minaScheman(), ...gemensamt, staleTime: 2 * 60 * 1000 });
   const rapporterQ = useQuery({ queryKey: ['foretag-tidrapporter'], queryFn: () => api.tidrapporterFörFöretag(), ...gemensamt });
   const laddar = jobbQ.isLoading || tidigareQ.isLoading || schemanQ.isLoading || rapporterQ.isLoading;
   const felQ = [jobbQ, tidigareQ, schemanQ, rapporterQ].find((q) => q.error)?.error;

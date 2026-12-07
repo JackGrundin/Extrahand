@@ -3,7 +3,7 @@
 // Dashboard-skal för företagsvyerna: fast sidomeny på desktop, hopfällbar drawer på mobil.
 // Hämtar en lätt sammanställning (nya ansökningar) för sidomenyns badge. Sidorna hämtar
 // sin egen data – den här hämtningen är bara till för badgen och blockerar aldrig vyn.
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import Image from 'next/image';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -45,21 +45,8 @@ export default function AppSkal({ children }) {
   const { visa, toaster } = useToaster();
   const minId = String(användare?.id ?? '');
 
-  // Nya ansökningar på både jobb och scheman. Fel sväljs: en trasig badge får aldrig
-  // sänka hela vyn. (Egen badge – ej bland de delade queryKeys sidorna äger.)
-  const laddaBadges = useCallback(async () => {
-    try {
-      const [jobb, scheman] = await Promise.all([api.minaJobb(), api.minaScheman()]);
-      const summa = (arr) =>
-        (Array.isArray(arr) ? arr : []).reduce((s, x) => s + (Number(x?.nyaAnsökningar) || 0), 0);
-      setBadges((prev) => ({ ...prev, annonser: summa(jobb) + summa(scheman) }));
-    } catch {
-      /* ignoreras med flit */
-    }
-  }, []);
-
-  // Delade React Query-hämtningar (samma queryKeys som sidorna → dedupliceras och körs inte
-  // om vid navigering). Badgarna härleds fetch-fritt nedan.
+  // Delade React Query-hämtningar (EXAKT samma queryKeys som företagssidorna → dedupliceras,
+  // körs inte om vid navigering). Badgarna härleds fetch-fritt nedan.
   const { data: grupper } = useQuery({
     queryKey: ['konversationer'],
     queryFn: () => api.konversationer().then((d) => (Array.isArray(d) ? d : [])),
@@ -72,12 +59,25 @@ export default function AppSkal({ children }) {
     enabled: !!användare,
     staleTime: 60 * 1000,
   });
+  const { data: jobbData } = useQuery({
+    queryKey: ['foretag-jobb'],
+    queryFn: () => api.minaJobb(),
+    enabled: !!användare,
+    staleTime: 2 * 60 * 1000,
+  });
+  const { data: schemanData } = useQuery({
+    queryKey: ['foretag-scheman'],
+    queryFn: () => api.minaScheman(),
+    enabled: !!användare,
+    staleTime: 2 * 60 * 1000,
+  });
 
-  // Ladda annons-badgen en gång vid montering. Meddelande-/inkorg-badgarna härleds ur
-  // query-datan i effekten längre ned.
+  // Annons-badgen (nya ansökningar på jobb + scheman) härleds fetch-fritt ur den delade cachen.
   useEffect(() => {
-    laddaBadges();
-  }, [laddaBadges]);
+    const summa = (arr) =>
+      (Array.isArray(arr) ? arr : []).reduce((s, x) => s + (Number(x?.nyaAnsökningar) || 0), 0);
+    setBadges((prev) => ({ ...prev, annonser: summa(jobbData) + summa(schemanData) }));
+  }, [jobbData, schemanData]);
 
   // Härled meddelande- och inkorg-badgarna fetch-fritt ur cachad data. Oläst-härledningen
   // speglar privatpersonens inbox (senaste meddelandet från motparten efter senast sedd).
@@ -106,14 +106,20 @@ export default function AppSkal({ children }) {
       sättSedd(Date.now());
       setBadges((prev) => ({ ...prev, meddelanden: 0 }));
     } else if (sökväg?.startsWith('/annonser')) {
-      laddaBadges();
+      // Detaljsidan nollar nya ansökningar server-sidigt – invalidera de delade nycklarna
+      // så badgen (och annons-sidan) räknas om via en enda delad omhämtning.
+      queryClient.invalidateQueries({ queryKey: ['foretag-jobb'] });
+      queryClient.invalidateQueries({ queryKey: ['foretag-scheman'] });
     }
-  }, [sökväg, laddaBadges]);
+  }, [sökväg, queryClient]);
 
-  // Realtid: en ny ansökan uppdaterar annons-badgen, ett nytt meddelande invaliderar den
-  // delade konversations-cachen och visar en toast. Allt coalescas så en skur av signaler
+  // Realtid: en ny ansökan invaliderar de delade annons-nycklarna, ett nytt meddelande
+  // invaliderar konversations-cachen och visar en toast. Allt coalescas så en skur av signaler
   // ger ett anrop var; toasten visas direkt så den inte fördröjs.
-  const laddaBadgesFördröjt = useFördröjdCallback(laddaBadges);
+  const invalideraAnnonser = useFördröjdCallback(() => {
+    queryClient.invalidateQueries({ queryKey: ['foretag-jobb'] });
+    queryClient.invalidateQueries({ queryKey: ['foretag-scheman'] });
+  });
   const invalideraKonversationer = useFördröjdCallback(() =>
     queryClient.invalidateQueries({ queryKey: ['konversationer'] }),
   );
@@ -121,7 +127,7 @@ export default function AppSkal({ children }) {
     queryClient.invalidateQueries({ queryKey: ['inkorg'] }),
   );
   useRealtidsPing((p) => {
-    if (p?.typ === 'ansokan') laddaBadgesFördröjt();
+    if (p?.typ === 'ansokan') invalideraAnnonser();
     if (p?.typ === 'meddelande') {
       invalideraKonversationer();
       visa({ titel: 'Nytt meddelande', text: 'Du har fått ett nytt meddelande.', href: '/meddelanden' });

@@ -21,7 +21,7 @@ export default function AvslutaPass() {
 
   // Delade React Query-hämtningar (samma nycklar som oversikt/annonser → dedupliceras).
   const gemensamt = { staleTime: 60 * 1000 };
-  const jobbQ = useQuery({ queryKey: ['foretag-jobb'], queryFn: () => api.minaJobb(), ...gemensamt });
+  const jobbQ = useQuery({ queryKey: ['foretag-jobb'], queryFn: () => api.minaJobb(), ...gemensamt, staleTime: 2 * 60 * 1000 });
   const tidigareQ = useQuery({ queryKey: ['foretag-tidigare-jobb'], queryFn: () => api.minaTidigareJobb(), ...gemensamt });
   const rapporterQ = useQuery({ queryKey: ['foretag-tidrapporter'], queryFn: () => api.tidrapporterFörFöretag(), ...gemensamt });
   const laddar = jobbQ.isLoading || tidigareQ.isLoading || rapporterQ.isLoading;
