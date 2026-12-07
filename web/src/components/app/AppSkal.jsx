@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import Image from 'next/image';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Sidomeny from '@/components/app/Sidomeny';
 import { useAuth } from '@/context/AuthContext';
 import { useRealtidsPing } from '@/context/RealtidsContext';
@@ -37,6 +38,7 @@ function sättSedd(ts) {
 
 export default function AppSkal({ children }) {
   const { användare } = useAuth();
+  const queryClient = useQueryClient();
   const [menyÖppen, setMenyÖppen] = useState(false);
   const [badges, setBadges] = useState({ annonser: 0, meddelanden: 0, inkorg: 0 });
   const sökväg = usePathname();
@@ -44,7 +46,7 @@ export default function AppSkal({ children }) {
   const minId = String(användare?.id ?? '');
 
   // Nya ansökningar på både jobb och scheman. Fel sväljs: en trasig badge får aldrig
-  // sänka hela vyn.
+  // sänka hela vyn. (Egen badge – ej bland de delade queryKeys sidorna äger.)
   const laddaBadges = useCallback(async () => {
     try {
       const [jobb, scheman] = await Promise.all([api.minaJobb(), api.minaScheman()]);
@@ -56,43 +58,43 @@ export default function AppSkal({ children }) {
     }
   }, []);
 
-  // Antal åtgärder i inkorgen (härledd lista). Fel sväljs – en trasig badge får aldrig
-  // sänka hela vyn.
-  const laddaInkorg = useCallback(async () => {
-    try {
-      const svar = await api.hämtaInkorg();
-      setBadges((prev) => ({ ...prev, inkorg: Array.isArray(svar?.poster) ? svar.poster.length : 0 }));
-    } catch {
-      /* ignoreras med flit */
-    }
-  }, []);
+  // Delade React Query-hämtningar (samma queryKeys som sidorna → dedupliceras och körs inte
+  // om vid navigering). Badgarna härleds fetch-fritt nedan.
+  const { data: grupper } = useQuery({
+    queryKey: ['konversationer'],
+    queryFn: () => api.konversationer().then((d) => (Array.isArray(d) ? d : [])),
+    enabled: !!användare,
+    staleTime: 60 * 1000,
+  });
+  const { data: inkorgData } = useQuery({
+    queryKey: ['inkorg'],
+    queryFn: () => api.hämtaInkorg(),
+    enabled: !!användare,
+    staleTime: 60 * 1000,
+  });
 
-  // Olästa konversationer för Meddelanden-badgen. Samma härledning som privatpersonens inbox.
-  const laddaOlästa = useCallback(async () => {
-    try {
-      const data = await api.konversationer();
-      const sedd = läsSedd();
-      const antal = (Array.isArray(data) ? data : []).filter((k) => {
-        const sm = k.senasteMeddelande;
-        if (!sm?.created_at) return false;
-        if (String(sm.avsandare_id) === minId) return false; // mitt eget sista meddelande
-        return new Date(sm.created_at).getTime() > sedd;
-      }).length;
-      setBadges((prev) => ({ ...prev, meddelanden: antal }));
-    } catch {
-      /* ignoreras med flit */
-    }
-  }, [minId]);
-
-  // Ladda badge-räknarna en gång när skalet monteras (och om inloggad användare byts).
-  // Tidigare kördes alla fyra anropen om på VARJE sidbyte, bara för badges – det stod för
-  // merparten av "laddar mycket vid sidbyten". Nu räcker mount + realtids-ping, plus de två
-  // riktade uppdateringarna nedan.
+  // Ladda annons-badgen en gång vid montering. Meddelande-/inkorg-badgarna härleds ur
+  // query-datan i effekten längre ned.
   useEffect(() => {
     laddaBadges();
-    laddaOlästa();
-    laddaInkorg();
-  }, [laddaBadges, laddaOlästa, laddaInkorg]);
+  }, [laddaBadges]);
+
+  // Härled meddelande- och inkorg-badgarna fetch-fritt ur cachad data. Oläst-härledningen
+  // speglar privatpersonens inbox (senaste meddelandet från motparten efter senast sedd).
+  useEffect(() => {
+    const sedd = läsSedd();
+    const olästa = (Array.isArray(grupper) ? grupper : []).filter((k) => {
+      const sm = k.senasteMeddelande;
+      if (!sm?.created_at) return false;
+      if (String(sm.avsandare_id) === minId) return false; // mitt eget sista meddelande
+      return new Date(sm.created_at).getTime() > sedd;
+    }).length;
+    setBadges((prev) => ({
+      ...prev,
+      meddelanden: olästa,
+      inkorg: Array.isArray(inkorgData?.poster) ? inkorgData.poster.length : 0,
+    }));
+  }, [grupper, inkorgData, minId]);
 
   // Riktade badge-uppdateringar vid sidbyte – bara där en badge faktiskt kan ha nollats:
   // • öppnar man inboxen är allt sett → stämpla sedd och nolla meddelande-badgen lokalt
@@ -108,21 +110,25 @@ export default function AppSkal({ children }) {
     }
   }, [sökväg, laddaBadges]);
 
-  // Realtid: en ny ansökan uppdaterar annons-badgen, ett nytt meddelande uppdaterar
-  // oläst-badgen och visar en toast. Omladdningarna coalescas så en skur av signaler ger ett
-  // anrop var; toasten visas direkt så den inte fördröjs.
+  // Realtid: en ny ansökan uppdaterar annons-badgen, ett nytt meddelande invaliderar den
+  // delade konversations-cachen och visar en toast. Allt coalescas så en skur av signaler
+  // ger ett anrop var; toasten visas direkt så den inte fördröjs.
   const laddaBadgesFördröjt = useFördröjdCallback(laddaBadges);
-  const laddaOlästaFördröjt = useFördröjdCallback(laddaOlästa);
-  const laddaInkorgFördröjt = useFördröjdCallback(laddaInkorg);
+  const invalideraKonversationer = useFördröjdCallback(() =>
+    queryClient.invalidateQueries({ queryKey: ['konversationer'] }),
+  );
+  const invalideraInkorg = useFördröjdCallback(() =>
+    queryClient.invalidateQueries({ queryKey: ['inkorg'] }),
+  );
   useRealtidsPing((p) => {
     if (p?.typ === 'ansokan') laddaBadgesFördröjt();
     if (p?.typ === 'meddelande') {
-      laddaOlästaFördröjt();
+      invalideraKonversationer();
       visa({ titel: 'Nytt meddelande', text: 'Du har fått ett nytt meddelande.', href: '/meddelanden' });
     }
     // Inkorgen reagerar på allt som kan skapa eller lösa en åtgärd (ansökan, tidrapport,
     // bestridande). Billigare att räkna om på relevanta signaler än att polla.
-    if (['ansokan', 'tidrapport', 'pass-status'].includes(p?.typ)) laddaInkorgFördröjt();
+    if (['ansokan', 'tidrapport', 'pass-status'].includes(p?.typ)) invalideraInkorg();
   });
 
   // Stäng mobildrawern vid sidbyte.

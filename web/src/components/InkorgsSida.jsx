@@ -9,7 +9,20 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Besked from '@/components/ui/Besked';
 import { useAuth } from '@/context/AuthContext';
 import { useRealtidsPing } from '@/context/RealtidsContext';
+import { useFördröjdCallback } from '@/lib/useFordrojdCallback';
 import { api, felText } from '@/lib/api';
+
+// Händelsetyper som faktiskt kan ändra inkorgen (åtgärdslistan). Ett rent meddelande eller
+// en jobbförfrågan rör inte inkorgen, så de ska inte trigga den tunga /inkorg-omhämtningen.
+const INKORG_HÄNDELSER = [
+  'ansokan',
+  'tidrapport',
+  'bestridande',
+  'pass-status',
+  'betyg',
+  'avtal',
+  'godkänd_ansökan',
+];
 
 // Inline-SVG-ikoner (Lucide-stil, currentColor) – projektet drar egna SVG:er i stället för
 // ett ikonbibliotek. Färgen sätts via text-* på föräldern.
@@ -171,9 +184,13 @@ export default function InkorgsSida() {
   const poster = Array.isArray(data?.poster) ? data.poster : [];
   const fel = error ? felText(error) : '';
 
-  // Realtid: invalidera listan direkt när något skapats/lösts (ansökan, tidrapport, betyg, avtal).
-  useRealtidsPing(() => {
-    queryClient.invalidateQueries({ queryKey: ['inkorg'] });
+  // Realtid: invalidera listan när en inkorgs-relevant händelse kommer in – typ-guardat så
+  // orelaterade pingar inte triggar den tunga /inkorg, och coalescat så en skur ger EN refetch.
+  const invalideraInkorg = useFördröjdCallback(() =>
+    queryClient.invalidateQueries({ queryKey: ['inkorg'] }),
+  );
+  useRealtidsPing((p) => {
+    if (INKORG_HÄNDELSER.includes(p?.typ)) invalideraInkorg();
   });
 
   function öppna(post) {

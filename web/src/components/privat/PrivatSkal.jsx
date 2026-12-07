@@ -8,13 +8,15 @@
 // Live-badgar + toasts drivs av realtidssignaler (Supabase Broadcast). RealtidsProvider
 // monteras i root-layouten och täcker hela produkten, så skalet behöver bara konsumera
 // useRealtidsPing – alla privatsidor (inte bara /chatt) får därmed signalerna.
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import Image from 'next/image';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Toppnav from '@/components/Toppnav';
 import PrivatSidomeny from '@/components/privat/PrivatSidomeny';
 import { useAuth } from '@/context/AuthContext';
 import { useRealtidsPing } from '@/context/RealtidsContext';
+import { useFördröjdCallback } from '@/lib/useFordrojdCallback';
 import { useToaster } from '@/components/ui/Toast';
 import { api } from '@/lib/api';
 
@@ -75,6 +77,7 @@ function sättPassSnapshot(ids) {
 
 export default function PrivatSkal({ children }) {
   const { inloggad, användare } = useAuth();
+  const queryClient = useQueryClient();
   const [menyÖppen, setMenyÖppen] = useState(false);
   const [olästa, setOlästa] = useState(0);
   const [ansökanStatus, setAnsökanStatus] = useState(0);
@@ -91,102 +94,103 @@ export default function PrivatSkal({ children }) {
     setMenyÖppen(false);
   }, [sökväg]);
 
-  // Räkna olästa konversationer OCH ansökningar med ändrad status. Delad hämtning: båda
-  // härleds ur samma /ansokningar/mina. Fel sväljs – en trasig badge får aldrig sänka vyn.
-  const laddaBadges = useCallback(
-    async ({ nollställOlästa = false, nollställStatus = false, nollställPass = false } = {}) => {
-      if (nollställOlästa) sättSedd(Date.now());
-      try {
-        // minaAnsökningar (per ansökan) för status-/pass-prickar; konversationer (grupperat
-        // per motpart) för oläst-badgen så den räknas likadant som /chatt-inkorgen.
-        const [data, grupper] = await Promise.all([
-          api.minaAnsökningar(),
-          api.konversationer().catch(() => []),
-        ]);
-        const lista = Array.isArray(data) ? data : [];
+  // Delade React Query-hämtningar (samma queryKeys som sidorna → dedupliceras, körs INTE om
+  // vid varje navigering). Badge-räknarna härleds fetch-fritt ur den cachade datan nedan.
+  const { data: ansökData } = useQuery({
+    queryKey: ['mina-ansokningar'],
+    queryFn: () => api.minaAnsökningar(),
+    enabled: ärPrivat,
+    staleTime: 60 * 1000,
+  });
+  const { data: grupper } = useQuery({
+    queryKey: ['konversationer'],
+    queryFn: () => api.konversationer().then((d) => (Array.isArray(d) ? d : [])),
+    enabled: ärPrivat,
+    staleTime: 60 * 1000,
+  });
+  const { data: inkorgData } = useQuery({
+    queryKey: ['inkorg'],
+    queryFn: () => api.hämtaInkorg(),
+    enabled: ärPrivat,
+    staleTime: 60 * 1000,
+  });
 
-        // Olästa meddelanden per motpart (samma härledning som /chatt-inkorgen).
-        const sedd = läsSedd();
-        const olästaAntal = (Array.isArray(grupper) ? grupper : []).filter((k) => {
-          const sm = k.senasteMeddelande;
-          if (!sm?.created_at) return false;
-          if (String(sm.avsandare_id) === minId) return false; // mitt eget sista meddelande
-          return new Date(sm.created_at).getTime() > sedd;
-        }).length;
-        setOlästa(olästaAntal);
-
-        // Statusändringar sedan senaste besök på Mina ansökningar.
-        const nuKarta = {};
-        for (const a of lista) {
-          if (a.schemaPassId != null) continue; // samma filter som Mina ansökningar-vyn
-          if (a?.id != null) nuKarta[String(a.id)] = a.status;
-        }
-        const tidigare = läsAnsökanSnapshot();
-        if (tidigare == null || nollställStatus) {
-          // Första besöket eller användaren tittar nu → seeda utan att tända prickar.
-          sättAnsökanSnapshot(nuKarta);
-          setAnsökanStatus(0);
-        } else {
-          const ändrade = Object.keys(nuKarta).filter(
-            (id) => tidigare[id] !== undefined && tidigare[id] !== nuKarta[id],
-          ).length;
-          setAnsökanStatus(ändrade);
-        }
-
-        // Nyss godkända pass → prick på "Mina pass" tills sidan öppnas. Samma id-rymd som
-        // Mina pass-korten: godkända ansökningar utan schemaPassId (samlat schemakort + enstaka
-        // pass). Seedas vid första besöket och när användaren är på /mina-pass.
-        const godkändaPass = lista
-          .filter((a) => a.status === 'godkänd' && a.schemaPassId == null)
-          .map((a) => String(a.id));
-        const passSnapshot = läsPassSnapshot();
-        if (passSnapshot == null || nollställPass) {
-          sättPassSnapshot(godkändaPass);
-          setNyaPass(0);
-        } else {
-          const seddaSet = new Set(passSnapshot);
-          setNyaPass(godkändaPass.filter((id) => !seddaSet.has(id)).length);
-        }
-      } catch {
-        /* en trasig badge får aldrig sänka vyn */
-      }
-    },
-    [minId],
-  );
-
-  // Antal åtgärder i inkorgen (härledd lista: tidrapporter att bekräfta, obetygsatta pass,
-  // avtal som saknas). Nollas naturligt när åtgärderna utförts. Fel sväljs.
-  const laddaInkorg = useCallback(async () => {
-    try {
-      const svar = await api.hämtaInkorg();
-      setInkorg(Array.isArray(svar?.poster) ? svar.poster.length : 0);
-    } catch {
-      /* en trasig badge får aldrig sänka vyn */
-    }
-  }, []);
-
-  // Ladda vid montering och vid sidbyte. Öppnar man inboxen nollas oläst-stämpeln; öppnar man
-  // Mina ansökningar uppdateras status-snapshotten (pricken släcks). Hoppas över i publikt läge.
+  // Härled badges ur cachad data + sökväg – ingen fetch. Path-baserade "sett"-resetarna
+  // (nollställ på /chatt, /mina-ansokningar, /mina-pass) skriver bara localStorage + räknar
+  // om. Fel på enskilda badges kan aldrig sänka vyn (datan är redan guardad).
   useEffect(() => {
     if (!ärPrivat) return;
-    laddaBadges({
-      nollställOlästa: sökväg?.startsWith('/chatt'),
-      nollställStatus: sökväg?.startsWith('/mina-ansokningar'),
-      nollställPass: sökväg?.startsWith('/mina-pass'),
-    });
-    laddaInkorg();
-  }, [ärPrivat, laddaBadges, laddaInkorg, sökväg]);
+    const lista = Array.isArray(ansökData) ? ansökData : [];
+    const grupperLista = Array.isArray(grupper) ? grupper : [];
 
-  // Realtid: nytt meddelande → oläst-badge + toast; statusändring på ansökan → status-badge +
-  // toast; inkommen jobbförfrågan → toast till inboxen.
+    // Olästa meddelanden per motpart (samma härledning som /chatt-inkorgen).
+    if (sökväg?.startsWith('/chatt')) sättSedd(Date.now());
+    const sedd = läsSedd();
+    setOlästa(
+      grupperLista.filter((k) => {
+        const sm = k.senasteMeddelande;
+        if (!sm?.created_at) return false;
+        if (String(sm.avsandare_id) === minId) return false; // mitt eget sista meddelande
+        return new Date(sm.created_at).getTime() > sedd;
+      }).length,
+    );
+
+    // Statusändringar sedan senaste besök på Mina ansökningar.
+    const nuKarta = {};
+    for (const a of lista) {
+      if (a.schemaPassId != null) continue; // samma filter som Mina ansökningar-vyn
+      if (a?.id != null) nuKarta[String(a.id)] = a.status;
+    }
+    const tidigare = läsAnsökanSnapshot();
+    if (tidigare == null || sökväg?.startsWith('/mina-ansokningar')) {
+      // Första besöket eller användaren tittar nu → seeda utan att tända prickar.
+      sättAnsökanSnapshot(nuKarta);
+      setAnsökanStatus(0);
+    } else {
+      setAnsökanStatus(
+        Object.keys(nuKarta).filter(
+          (id) => tidigare[id] !== undefined && tidigare[id] !== nuKarta[id],
+        ).length,
+      );
+    }
+
+    // Nyss godkända pass → prick på "Mina pass" tills sidan öppnas. Samma id-rymd som
+    // Mina pass-korten: godkända ansökningar utan schemaPassId.
+    const godkändaPass = lista
+      .filter((a) => a.status === 'godkänd' && a.schemaPassId == null)
+      .map((a) => String(a.id));
+    const passSnapshot = läsPassSnapshot();
+    if (passSnapshot == null || sökväg?.startsWith('/mina-pass')) {
+      sättPassSnapshot(godkändaPass);
+      setNyaPass(0);
+    } else {
+      const seddaSet = new Set(passSnapshot);
+      setNyaPass(godkändaPass.filter((id) => !seddaSet.has(id)).length);
+    }
+
+    // Antal åtgärder i inkorgen (tidrapporter att bekräfta, obetygsatta pass, avtal).
+    setInkorg(Array.isArray(inkorgData?.poster) ? inkorgData.poster.length : 0);
+  }, [ärPrivat, ansökData, grupper, inkorgData, sökväg, minId]);
+
+  // Realtid: invalidera den relevanta delade nyckeln (coalescat, så en skur ger en refetch)
+  // och visa toast direkt. Typ-guardat så en signal inte invaliderar orelaterad data.
+  const invalideraAnsökningar = useFördröjdCallback(() =>
+    queryClient.invalidateQueries({ queryKey: ['mina-ansokningar'] }),
+  );
+  const invalideraKonversationer = useFördröjdCallback(() =>
+    queryClient.invalidateQueries({ queryKey: ['konversationer'] }),
+  );
+  const invalideraInkorg = useFördröjdCallback(() =>
+    queryClient.invalidateQueries({ queryKey: ['inkorg'] }),
+  );
   useRealtidsPing((p) => {
     if (!ärPrivat) return;
     if (p?.typ === 'meddelande') {
-      laddaBadges();
+      invalideraKonversationer();
       visa({ titel: 'Nytt meddelande', text: 'Du har fått ett nytt meddelande.', href: '/chatt' });
     }
     if (p?.typ === 'pass-status') {
-      laddaBadges();
+      invalideraAnsökningar();
       visa({
         titel: 'Din ansökan har besvarats',
         text: 'Statusen på en av dina ansökningar har ändrats.',
@@ -196,7 +200,7 @@ export default function PrivatSkal({ children }) {
     }
     // Inkorgen reagerar på allt som kan skapa eller lösa en åtgärd (tidrapport att bekräfta,
     // pass att betygsätta, avtal som godkänts).
-    if (['tidrapport', 'pass-status', 'betyg', 'avtal'].includes(p?.typ)) laddaInkorg();
+    if (['tidrapport', 'pass-status', 'betyg', 'avtal'].includes(p?.typ)) invalideraInkorg();
     if (p?.typ === 'jobbforfragan') {
       visa({ titel: 'Ny jobbförfrågan', text: 'Ett företag har skickat en förfrågan.', href: '/chatt' });
     }
