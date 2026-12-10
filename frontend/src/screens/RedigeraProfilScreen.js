@@ -27,24 +27,30 @@ export default function RedigeraProfilScreen({ route, navigation }) {
   }
 
   async function spara() {
-    // Om en stad är ifylld måste den vara vald från listan
-    if (stad.trim() && !ärGiltigStad(stad)) {
+    // Validera staden bara om den faktiskt ändrats från det inladdade värdet. Ett gammalt
+    // konto med en fritextstad ska kunna spara övriga fält utan att tvingas rätta staden;
+    // en ändrad (ifylld) stad måste väljas från listan.
+    const stadÄndrad = stad.trim() !== (profil.stad ?? '').trim();
+    if (stadÄndrad && stad.trim() && !ärGiltigStad(stad)) {
       setStadFel(true);
       Alert.alert('Fel', 'Välj en stad från listan');
       return;
     }
     setLaddar(true);
     try {
-      await api.uppdateraProfil({
+      // Utelämna stad när den är oförändrad – PUT /users/profil gör en partiell update, så
+      // det lagrade (ev. stale) värdet lämnas orört.
+      const payload = {
         cv: cv.trim() || null,
         erfarenheter: erfarenheter.trim() || null,
         kompetenser: kompetenser.trim() || null,
         intressen: intressen.trim() || null,
         beskrivning: beskrivning.trim() || null,
         bransch: bransch.trim() || null,
-        stad: stad.trim() || null,
         hemsida: hemsida.trim() || null,
-      });
+      };
+      if (stadÄndrad) payload.stad = stad.trim() || null;
+      await api.uppdateraProfil(payload);
       Alert.alert('Sparat!', 'Din profil har uppdaterats.', [
         { text: 'OK', onPress: () => navigation.goBack() },
       ]);

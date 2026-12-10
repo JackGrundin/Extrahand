@@ -82,21 +82,27 @@ export default function Profil() {
     e.preventDefault();
     setFel('');
     setStadFel('');
-    // Frivillig stad, men en ifylld stad måste väljas ur SVENSKA_ORTER – fri text splittrar
-    // stadsmatchningen i backend.
-    if (form.stad.trim() && !ärGiltigStad(form.stad)) {
+    // Validera staden bara om den faktiskt ändrats från det inladdade värdet – ett gammalt
+    // konto med en fritextstad ska kunna spara övriga fält utan stadsfel. En ändrad (ifylld)
+    // stad måste väljas ur SVENSKA_ORTER (fri text splittrar stadsmatchningen i backend).
+    const ursprungligStad = (profil?.stad ?? användare?.stad ?? '').trim();
+    const stadÄndrad = form.stad.trim() !== ursprungligStad;
+    if (stadÄndrad && form.stad.trim() && !ärGiltigStad(form.stad)) {
       setStadFel('Välj en stad från listan');
       return;
     }
     setSparat(false);
     setSparar(true);
     try {
-      await api.uppdateraProfil({
+      // Utelämna stad när den är oförändrad – PUT /users/profil är partiell och lämnar då
+      // det lagrade (ev. stale) värdet orört.
+      const payload = {
         beskrivning: form.beskrivning,
         bransch: form.bransch,
-        stad: form.stad,
         hemsida: form.hemsida,
-      });
+      };
+      if (stadÄndrad) payload.stad = form.stad;
+      await api.uppdateraProfil(payload);
       queryClient.invalidateQueries({ queryKey: ['min-profil'] });
       setSparat(true);
     } catch (f) {

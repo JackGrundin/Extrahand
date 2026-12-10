@@ -133,7 +133,20 @@ router.put('/profil', kräverInloggning, async (req, res) => {
   if (intressen !== undefined) fält.intressen = intressen?.trim() || null;
   if (beskrivning !== undefined) fält.beskrivning = beskrivning?.trim() || null;
   if (bransch !== undefined) fält.bransch = bransch?.trim() || null;
-  if (stad !== undefined) fält.stad = stad?.trim() || null;
+  if (stad !== undefined) {
+    const trimmadStad = stad?.trim() || null;
+    if (trimmadStad) {
+      // Validera bara en NY stad. Ett gammalt fritextvärde som skickas tillbaka oförändrat
+      // tolereras (konton från före listtvånget); en ändrad stad måste väljas ur SVENSKA_ORTER.
+      // Tom stad rensar och behöver ingen validering.
+      const nuvarande = await hämtaAnvändareViaId(req.användare.id);
+      const lagradStad = (nuvarande?.stad ?? '').trim() || null;
+      if (trimmadStad !== lagradStad && !ärGiltigStad(trimmadStad)) {
+        return res.status(400).json({ fel: 'Ange en giltig stad' });
+      }
+    }
+    fält.stad = trimmadStad;
+  }
   if (hemsida !== undefined) fält.hemsida = hemsida?.trim() || null;
   if (utbetalning_installning !== undefined) fält.utbetalning_installning = utbetalning_installning;
 

@@ -3,6 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import * as Location from 'expo-location';
 import { api, lyssnaPåAuthFel } from '../api/klient';
+import { ärGiltigStad } from '../components/StadInput';
 
 const AuthContext = createContext(null);
 
@@ -67,7 +68,10 @@ export function AuthProvider({ children }) {
       });
 
       const stad = plats?.city || plats?.subregion || plats?.region;
-      if (!stad) return;
+      // Geokodning ger ofta stadsdelar/län/ASCII-varianter utanför SVENSKA_ORTER. Hoppa tyst
+      // över sådana – PUT /users/stad avvisar dem ändå med 400, och vi vill inte sätta en
+      // ogiltig stad i det lokala state:t.
+      if (!stad || !ärGiltigStad(stad)) return;
 
       await api.uppdateraStad(stad);
       setAnvändare((prev) => (prev ? { ...prev, stad } : prev));

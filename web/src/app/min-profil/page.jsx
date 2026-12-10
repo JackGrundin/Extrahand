@@ -130,26 +130,31 @@ export default function MinProfil() {
     e?.preventDefault?.();
     setFel('');
     setStadFel('');
-    // Stad är frivillig, men en ifylld stad måste väljas ur SVENSKA_ORTER – fri text splittrar
-    // stadsmatchningen så att jobbnotiser missar folk.
-    if (form.stad.trim() && !ärGiltigStad(form.stad)) {
+    // Validera staden bara om den faktiskt ändrats från det inladdade värdet – ett gammalt
+    // konto med en fritextstad ska kunna spara övriga fält utan stadsfel. En ändrad (ifylld)
+    // stad måste väljas ur SVENSKA_ORTER (fri text splittrar stadsmatchningen).
+    const stadÄndrad = form.stad.trim() !== (profil?.stad ?? '').trim();
+    if (stadÄndrad && form.stad.trim() && !ärGiltigStad(form.stad)) {
       setStadFel('Välj en stad från listan');
       return;
     }
     setSparat(false);
     setSparar(true);
     try {
-      await api.uppdateraProfil({
+      // Utelämna stad när den är oförändrad – PUT /users/profil är partiell och lämnar då
+      // det lagrade (ev. stale) värdet orört.
+      const payload = {
         cv: form.cv,
         erfarenheter: form.erfarenheter,
         kompetenser: form.kompetenser,
         intressen: form.intressen,
-        stad: form.stad,
         // Bevara företagsfälten så att PUT inte nollar dem.
         beskrivning: bevarade.current.beskrivning,
         bransch: bevarade.current.bransch,
         hemsida: bevarade.current.hemsida,
-      });
+      };
+      if (stadÄndrad) payload.stad = form.stad;
+      await api.uppdateraProfil(payload);
       // Uppdatera cachen in-place (servern lagrar fälten as-is) i stället för att invalidera
       // och trigga en ny /users/profil-hämtning.
       queryClient.setQueryData(['min-profil'], (gammal) =>
