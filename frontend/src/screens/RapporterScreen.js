@@ -73,6 +73,7 @@ export default function RapporterScreen({ navigation }) {
   // Berikad privatpersonslista (varningar, pass, betyg) för Privatpersoner-fliken.
   const [privatpersonerStat, setPrivatpersonerStat] = useState([]);
   const [sökPrivatpersonStat, setSökPrivatpersonStat] = useState('');
+  const [perStad, setPerStad] = useState(null);
   // Eskalerade bestridanden + per-rad-utkast (korrekta timmar + fusk-flagga) och sparar-id.
   const [bestridanden, setBestridanden] = useState([]);
   const [bestridandeTimmar, setBestridandeTimmar] = useState({});
@@ -104,7 +105,7 @@ export default function RapporterScreen({ navigation }) {
     // De fyra admin-anropen är oberoende – kör dem parallellt i stället för i sekvens.
     // allSettled behåller den tidigare per-anrop-isoleringen: ett fel på ett anrop får
     // inte hindra de andra listorna från att laddas.
-    const [rapporterRes, privatRes, företagRes, faktureringRes, raderadeRes, bestridandeRes, privatStatRes] = await Promise.allSettled([
+    const [rapporterRes, privatRes, företagRes, faktureringRes, raderadeRes, bestridandeRes, privatStatRes, perStadRes] = await Promise.allSettled([
       api.allaRapporter('', ''),
       api.hämtaAllaPrivatpersoner(),
       api.hämtaAllaFöretag(),
@@ -112,6 +113,7 @@ export default function RapporterScreen({ navigation }) {
       api.hämtaRaderadeKonton(),
       api.adminBestridanden(),
       api.adminPrivatpersonerStatistik(),
+      api.adminPrivatpersonerPerStad(),
     ]);
 
     if (rapporterRes.status === 'fulfilled') setRapporter(rapporterRes.value);
@@ -125,6 +127,9 @@ export default function RapporterScreen({ navigation }) {
 
     if (privatStatRes.status === 'fulfilled') setPrivatpersonerStat(privatStatRes.value);
     else console.error('Privatpersoner (statistik):', privatStatRes.reason);
+
+    if (perStadRes.status === 'fulfilled') setPerStad(perStadRes.value);
+    else console.error('Privatpersoner per stad:', perStadRes.reason);
 
     if (företagRes.status === 'fulfilled') setFöretag(företagRes.value);
     else console.error('Företag:', företagRes.reason);
@@ -436,6 +441,7 @@ export default function RapporterScreen({ navigation }) {
           {renderFlik('företag', 'Företag', företag.length)}
           {renderFlik('fakturering', 'Fakturering', faktureringsunderlag.length)}
           {renderFlik('privatpersoner', 'Privatpersoner', privatpersonerStat.length)}
+          {renderFlik('privatpersonerPerStad', 'Per stad', perStad?.städer?.length)}
           {renderFlik('raderade', 'Raderade', raderadeKonton.length)}
         </ScrollView>
       </View>
@@ -899,6 +905,29 @@ export default function RapporterScreen({ navigation }) {
           )}
         />
         </>
+      ) : aktivFlik === 'privatpersonerPerStad' ? (
+        <FlatList
+          data={perStad?.städer ?? []}
+          keyExtractor={(item) => item.stad}
+          removeClippedSubviews={true}
+          maxToRenderPerBatch={10}
+          windowSize={5}
+          initialNumToRender={8}
+          contentContainerStyle={styles.lista}
+          ListHeaderComponent={
+            <View style={styles.perStadHuvud}>
+              <Text style={styles.perStadTotalVärde}>{antal(perStad?.totalt)}</Text>
+              <Text style={styles.perStadTotalEtikett}>Privatpersoner totalt</Text>
+            </View>
+          }
+          ListEmptyComponent={<Text style={styles.tom}>Inga privatpersoner ännu</Text>}
+          renderItem={({ item }) => (
+            <View style={styles.perStadRad}>
+              <Text style={styles.perStadStad} numberOfLines={1}>{item.stad}</Text>
+              <Text style={styles.perStadAntal}>{antal(item.antal)}</Text>
+            </View>
+          )}
+        />
       ) : aktivFlik === 'raderade' ? (
         <FlatList
           data={raderadeKonton}
@@ -1056,6 +1085,12 @@ const styles = StyleSheet.create({
 
   lista: { padding: 16, paddingBottom: 32 },
   tom: { textAlign: 'center', color: '#999', marginTop: 60, fontSize: 15 },
+  perStadHuvud: { backgroundColor: '#fff', borderRadius: 12, padding: 16, marginBottom: 10, alignItems: 'center', shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 4, elevation: 1 },
+  perStadTotalVärde: { fontSize: 28, fontWeight: '700', color: '#1a1a1a' },
+  perStadTotalEtikett: { fontSize: 12, fontWeight: '600', color: '#94a3b8', textTransform: 'uppercase', marginTop: 2 },
+  perStadRad: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#fff', borderRadius: 12, paddingVertical: 14, paddingHorizontal: 16, marginBottom: 8, shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 4, elevation: 1 },
+  perStadStad: { flexShrink: 1, fontSize: 15, fontWeight: '600', color: '#1a1a1a' },
+  perStadAntal: { fontSize: 16, fontWeight: '700', color: '#2563eb', marginLeft: 12 },
   kort: { backgroundColor: '#fff', borderRadius: 12, padding: 16, marginBottom: 10, shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 4, elevation: 1 },
   kortVald: { borderWidth: 1.5, borderColor: '#2563eb' },
   kortHuvud: { flexDirection: 'row', alignItems: 'center', marginBottom: 12 },

@@ -296,6 +296,24 @@ async function hämtaFaktureringPerFöretag({ from, till } = {}) {
     .sort((a, b) => b.totalFaktura - a.totalFaktura);
 }
 
+// Antal aktiva privatpersoner per stad, sorterat fallande. Grupperingen sker i databasen
+// via RPC (antal_privatpersoner_per_stad) i stället för i JS: antalet privatpersoner kan
+// överstiga PostgRESTs 1000-radersgräns, och att dra hem alla rader bara för att räkna
+// vore onödigt. SQL:en filtrerar på Typ = 'privatperson' och exkluderar bara aktiv = false
+// (NULL = aktiv). Städer utan värde grupperas som NULL av SQL:en och mappas här till
+// etiketten 'Ej angiven'. Returnerar { totalt, städer: [{ stad, antal }] }.
+async function hämtaPrivatpersonerPerStad() {
+  const { data, error } = await supabase.rpc('antal_privatpersoner_per_stad');
+  if (error) throw error;
+
+  const städer = (data || []).map(rad => ({
+    stad: rad.stad ?? 'Ej angiven',
+    antal: Number(rad.antal) || 0,
+  }));
+  const totalt = städer.reduce((summa, s) => summa + s.antal, 0);
+  return { totalt, städer };
+}
+
 module.exports = {
   hämtaStatistik,
   hämtaTidrapporterFörAdmin,
@@ -304,4 +322,5 @@ module.exports = {
   hämtaFaktureringsstatistik,
   hämtaFaktureringPerFöretag,
   hämtaEskaleradeBestridanden,
+  hämtaPrivatpersonerPerStad,
 };

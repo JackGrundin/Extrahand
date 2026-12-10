@@ -241,6 +241,8 @@ export const api = {
   // Berikad privatpersonslista (varningar, genomförda pass, betygssnitt). Skild från
   // hämtaAllaPrivatpersoner som matar Avtal-fliken.
   adminPrivatpersonerStatistik: () => anrop('GET', '/admin/privatpersoner'),
+  // Antal aktiva privatpersoner per stad (fallande). Returnerar { totalt, städer: [{ stad, antal }] }.
+  adminPrivatpersonerPerStad: () => anrop('GET', '/admin/privatpersoner-per-stad'),
   // Eskalerade, ohanterade bestridanden + admins två åtgärder. fusk=true utfärdar en varning.
   adminBestridanden: () => anrop('GET', '/admin/bestridanden'),
   adminGodkännBestridande: (id, fusk = false) => anrop('POST', `/admin/bestridanden/${id}/godkann`, { fusk }),

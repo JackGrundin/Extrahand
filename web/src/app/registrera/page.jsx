@@ -6,10 +6,12 @@ import Link from 'next/link';
 import AuthSkal from '@/components/AuthSkal';
 import Input from '@/components/ui/Input';
 import DatumVäljare from '@/components/app/DatumVäljare';
+import StadInput from '@/components/app/StadInput';
 import Knapp from '@/components/ui/Knapp';
 import Besked from '@/components/ui/Besked';
 import { useAuth } from '@/context/AuthContext';
 import { felText } from '@/lib/api';
+import { ärGiltigStad } from '@/utils/stad';
 
 // Speglar MIN_LÖSENORD_LÄNGD i backend/utils/losenord.js – sidan får inte släppa igenom
 // ett lösenord som servern sedan avvisar.
@@ -43,6 +45,7 @@ export default function Registrera() {
     lösenordUpprepa: '',
     telefonnummer: '',
     fodelsedatum: '',
+    stad: '',
     organisationsnummer: '',
     fakturaadress: '',
     postnummer: '',
@@ -82,6 +85,9 @@ export default function Registrera() {
       // men värdet kan vara tomt eller (teoretiskt) i framtiden – spärra båda.
       if (!form.fodelsedatum) f.fodelsedatum = 'Födelsedatum krävs';
       else if (form.fodelsedatum > dagensIso()) f.fodelsedatum = 'Födelsedatum kan inte vara i framtiden';
+      // Staden måste väljas ur SVENSKA_ORTER. StadInput tvingar inte val av sig själv, så
+      // kontrollen ligger här (fri text splittrar stadsmatchningen i backend).
+      if (!ärGiltigStad(form.stad)) f.stad = 'Välj en stad ur listan';
     }
 
     if (ärFöretag) {
@@ -116,6 +122,7 @@ export default function Registrera() {
       };
       if (!ärFöretag) {
         data.fodelsedatum = form.fodelsedatum;
+        data.stad = form.stad.trim();
       }
       if (ärFöretag) {
         data.organisationsnummer = form.organisationsnummer.trim();
@@ -229,13 +236,21 @@ export default function Registrera() {
         />
 
         {!ärFöretag && (
-          <DatumVäljare
-            etikett="Födelsedatum"
-            värde={form.fodelsedatum}
-            onÄndra={(v) => sätt('fodelsedatum', v)}
-            fel={fältFel.fodelsedatum}
-            max={dagensIso()}
-          />
+          <>
+            <DatumVäljare
+              etikett="Födelsedatum"
+              värde={form.fodelsedatum}
+              onÄndra={(v) => sätt('fodelsedatum', v)}
+              fel={fältFel.fodelsedatum}
+              max={dagensIso()}
+            />
+            <StadInput
+              etikett="Vilken stad bor du i?"
+              värde={form.stad}
+              onVälj={(v) => sätt('stad', v)}
+              fel={fältFel.stad}
+            />
+          </>
         )}
 
         {ärFöretag && (

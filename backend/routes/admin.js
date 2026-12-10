@@ -9,6 +9,7 @@ const {
   hämtaFaktureringsstatistik,
   hämtaFaktureringPerFöretag,
   hämtaEskaleradeBestridanden,
+  hämtaPrivatpersonerPerStad,
 } = require('../db/admin');
 const {
   hämtaTidrapportViaId,
@@ -103,6 +104,18 @@ router.get('/privatpersoner', kräverInloggning, kräverAdmin, async (req, res) 
     res.json(await hämtaPrivatpersonerMedStatistik());
   } catch (fel) {
     console.error('Admin-privatpersoner fel:', fel);
+    res.status(500).json({ fel: 'Serverfel' });
+  }
+});
+
+// GET /api/admin/privatpersoner-per-stad — antal aktiva privatpersoner per stad (fallande).
+// Inget tidsfilter: detta är kontoräkning, inte tidrapportbaserat, så admin-periodfiltret
+// gäller inte här.
+router.get('/privatpersoner-per-stad', kräverInloggning, kräverAdmin, async (req, res) => {
+  try {
+    res.json(await hämtaPrivatpersonerPerStad());
+  } catch (fel) {
+    console.error('Admin-privatpersoner-per-stad fel:', fel);
     res.status(500).json({ fel: 'Serverfel' });
   }
 });

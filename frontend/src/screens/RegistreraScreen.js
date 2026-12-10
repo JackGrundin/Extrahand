@@ -5,6 +5,8 @@ import { useAuth } from '../context/AuthContext';
 import { felText } from '../api/klient';
 import Knapp from '../components/Knapp';
 import DatumVäljare from '../components/DatumVäljare';
+import StadInput, { ärGiltigStad } from '../components/StadInput';
+import FältFel from '../components/FältFel';
 import { FÄRG, TEXT, STIL, RADIE } from '../utils/tema';
 
 export default function RegistreraScreen({ navigation }) {
@@ -28,6 +30,7 @@ export default function RegistreraScreen({ navigation }) {
   const [fakturamail, setFakturamail] = useState('');
   const [referensperson, setReferensperson] = useState('');
   const [godkantPolicy, setGodkantPolicy] = useState(false);
+  const [stadFel, setStadFel] = useState('');
   const [laddar, setLaddar] = useState(false);
 
   async function hanteraRegistrering() {
@@ -47,6 +50,12 @@ export default function RegistreraScreen({ navigation }) {
     }
     if (typ === 'privatperson' && !fodelsedatum) {
       Alert.alert('Fel', 'Ange ditt födelsedatum');
+      return;
+    }
+    // Privatpersoner måste välja vilken stad de bor i ur listan (fri text tillåts aldrig –
+    // splittrar stadsmatchningen i backend). Visas inline via FältFel, backend validerar också.
+    if (typ === 'privatperson' && !ärGiltigStad(stad)) {
+      setStadFel('Välj en stad ur listan');
       return;
     }
     if (typ === 'företag') {
@@ -75,7 +84,10 @@ export default function RegistreraScreen({ navigation }) {
             referensperson: referensperson.trim(),
           }
         : {};
-      const svar = await registrera(namn, email, lösenord, typ, { ...företagsInfo, telefonnummer: telefonnummer.trim() || null, fodelsedatum: typ === 'privatperson' ? fodelsedatum || null : null });
+      const extra = { ...företagsInfo, telefonnummer: telefonnummer.trim() || null, fodelsedatum: typ === 'privatperson' ? fodelsedatum || null : null };
+      // Privatpersonens bostadsort. Företagets stad ligger redan i företagsInfo och är valfri.
+      if (typ === 'privatperson') extra.stad = stad.trim() || null;
+      const svar = await registrera(namn, email, lösenord, typ, extra);
       if (svar?.väntarVerifiering) {
         navigation.replace('VerifieraEmail', { email });
       }
@@ -139,6 +151,15 @@ export default function RegistreraScreen({ navigation }) {
               maximumDate={new Date()}
               style={styles.datum}
             />
+            <Text style={styles.label}>Vilken stad bor du i? *</Text>
+            <StadInput
+              värde={stad}
+              onÄndra={(t) => { setStad(t); setStadFel(''); }}
+              onVälj={() => setStadFel('')}
+              fel={!!stadFel}
+              containerStyle={styles.stad}
+            />
+            <FältFel text={stadFel} />
           </>
         )}
 
@@ -288,6 +309,7 @@ const styles = StyleSheet.create({
   rubrik: { ...TEXT.rubrikXL, textAlign: 'center', marginBottom: 28, color: FÄRG.text },
   input: { ...STIL.input, fontSize: 16, marginBottom: 12, letterSpacing: 0 },
   datum: { marginBottom: 12 },
+  stad: { marginBottom: 12 },
   textArea: { height: 110, textAlignVertical: 'top' },
   rad: { flexDirection: 'row', gap: 10 },
   radFältLitet: { flex: 2 },

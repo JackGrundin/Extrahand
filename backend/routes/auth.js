@@ -14,6 +14,7 @@ const {
 const { skickaVerifieringsMail, skickaÅterställningsMail } = require('../utils/email');
 const { valideraLösenord } = require('../utils/losenord');
 const { giltigtFödelsedatum } = require('../utils/alder');
+const { ärGiltigStad } = require('../utils/svenskaOrter');
 const { JWT_HEMLIG_NYCKEL } = require('../utils/jwt');
 const { inloggningsGräns, känsligGräns } = require('../middleware/rateLimit');
 
@@ -71,6 +72,14 @@ router.post('/registrera', känsligGräns, async (req, res) => {
     // validerar också). Företag anger inget.
     if (typ === 'privatperson' && !giltigtFödelsedatum(fodelsedatum)) {
       return res.status(400).json({ fel: 'Ange ett giltigt födelsedatum' });
+    }
+
+    // Privatpersoner måste ange vilken stad de bor i, vald ur SVENSKA_ORTER (sista
+    // försvaret – klienterna validerar också). Fri text tillåts aldrig: en stavning
+    // utanför listan splittrar stadsmatchningen i backend. Företag berörs inte – de har
+    // sin egen ort för fakturering.
+    if (typ === 'privatperson' && !ärGiltigStad(stad)) {
+      return res.status(400).json({ fel: 'Ange en giltig stad' });
     }
 
     const hashatLösenord = await bcrypt.hash(lösenord, 10);

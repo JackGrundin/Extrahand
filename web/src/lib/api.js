@@ -296,6 +296,7 @@ export const api = {
   adminAvtal: () => anrop('GET', '/admin/avtal'),
   adminFöretag: () => anrop('GET', '/admin/foretag'),
   adminPrivatpersoner: () => anrop('GET', '/admin/privatpersoner'),
+  adminPrivatpersonerPerStad: () => anrop('GET', '/admin/privatpersoner-per-stad'),
   adminFakturering: (from) => anrop('GET', `/admin/fakturering${frågesträng({ from })}`),
   adminFaktureringsstatistik: (from) =>
     anrop('GET', `/admin/faktureringsstatistik${frågesträng({ from })}`),

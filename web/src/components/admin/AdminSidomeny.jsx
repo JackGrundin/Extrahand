@@ -14,6 +14,7 @@ const LÄNKAR = [
   { namn: 'Avtal', väg: '/admin/avtal' },
   { namn: 'Företag', väg: '/admin/foretag' },
   { namn: 'Privatpersoner', väg: '/admin/privatpersoner' },
+  { namn: 'Privatpersoner per stad', väg: '/admin/privatpersoner-per-stad' },
   { namn: 'Fakturering', väg: '/admin/fakturering' },
   { namn: 'Bestridanden', väg: '/admin/bestridanden' },
   { namn: 'Raderade konton', väg: '/admin/raderade' },

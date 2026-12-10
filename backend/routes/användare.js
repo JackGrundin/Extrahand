@@ -13,6 +13,7 @@ const { skickaAvtalÅterkalladMail } = require('../utils/email');
 const { hämtaJobbFörFöretag } = require('../db/jobb');
 const { sändRealtidsPing } = require('../realtid');
 const { hämtaFrånCache, sparaTillCache, ogiltigförklaraCache } = require('../utils/cache');
+const { ärGiltigStad } = require('../utils/svenskaOrter');
 
 const router = express.Router();
 
@@ -149,8 +150,14 @@ router.put('/profil', kräverInloggning, async (req, res) => {
 // PUT /api/users/stad — uppdaterar enbart användarens stad (från GPS eller manuell inmatning)
 router.put('/stad', kräverInloggning, async (req, res) => {
   const { stad } = req.body;
+  // Samma regel och samma lista som registreringen: tom/null rensar fältet, men en
+  // icke-tom stad måste väljas ur SVENSKA_ORTER – fri text splittrar stadsmatchningen.
+  const trimmad = stad?.trim() || null;
+  if (trimmad && !ärGiltigStad(trimmad)) {
+    return res.status(400).json({ fel: 'Ange en giltig stad' });
+  }
   try {
-    await uppdateraStad(req.användare.id, stad?.trim() || null);
+    await uppdateraStad(req.användare.id, trimmad);
     ogiltigförklaraCache(`profil:${req.användare.id}`);
     res.json({ ok: true });
   } catch (fel) {
